@@ -769,6 +769,8 @@ export async function detalheDosMeses(clienteId: string, meses: string[]) {
 export async function detalheCrm(clienteId: string, atual: Periodo, anterior: Periodo, opcoes: {
   /** tabela de UTMs: só os negócios destas campanhas (utm_campaign) */
   campanhas?: string[];
+  /** tabela de UTMs: só estes funis ("<funil>") ou etapas ("<funil>::<etapa>"), pela posição atual no CRM */
+  funis?: string[];
 } = {}) {
   const cx = await conexaoResumo(clienteId);
   if (!cx) return null;
@@ -808,7 +810,30 @@ export async function detalheCrm(clienteId: string, atual: Periodo, anterior: Pe
   }
   const campanhasUtm = [...porCampanha.entries()].map(([nome, leads]) => ({ nome, leads })).sort((a, b) => b.leads - a.leads || a.nome.localeCompare(b.nome));
   const escolhidas = new Set((opcoes.campanhas ?? []).map((c) => c.trim()).filter(Boolean));
-  const paraUtm = escolhidas.size ? negocios.filter((n) => escolhidas.has(n.utm_campaign?.trim() ?? "")) : negocios;
+
+  // funis e etapas (onde o negócio está hoje) com leads ou vendas no período, para o filtro da tabela de UTMs
+  const funilDe = (n: NegocioCrm) => n.pipeline_id ?? "(sem funil)";
+  const etapaDe = (n: NegocioCrm) => n.etapa_id ?? n.etapa_nome ?? "(sem etapa)";
+  const funisMap = new Map<string, { id: string; nome: string; leads: number; etapas: Map<string, { id: string; nome: string; ordem: number; leads: number }> }>();
+  for (const n of negocios) {
+    const criado = noPeriodo(n.criado_em, atual);
+    if (!criado && !(n.ganho === true && noPeriodo(n.fechado_em, atual))) continue;
+    const fid = funilDe(n), eid = etapaDe(n);
+    const f = funisMap.get(fid) ?? { id: fid, nome: n.pipeline_nome || fid, leads: 0, etapas: new Map() };
+    if (!f.nome || f.nome === fid) f.nome = n.pipeline_nome || f.nome;
+    const e = f.etapas.get(eid) ?? { id: eid, nome: n.etapa_nome || eid, ordem: n.etapa_ordem ?? 999, leads: 0 };
+    if (criado) { f.leads++; e.leads++; }
+    f.etapas.set(eid, e);
+    funisMap.set(fid, f);
+  }
+  const funisUtm = [...funisMap.values()]
+    .map((f) => ({ ...f, etapas: [...f.etapas.values()].sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome)) }))
+    .sort((a, b) => b.leads - a.leads);
+  const funisEscolhidos = new Set((opcoes.funis ?? []).filter(Boolean));
+
+  const paraUtm = negocios
+    .filter((n) => !escolhidas.size || escolhidas.has(n.utm_campaign?.trim() ?? ""))
+    .filter((n) => !funisEscolhidos.size || funisEscolhidos.has(funilDe(n)) || funisEscolhidos.has(`${funilDe(n)}::${etapaDe(n)}`));
 
   // origem por UTM: uma tabela para cada dimensão (Origem, Mídia, Campanha, Conteúdo, Termo)
   const porUtm = Object.fromEntries(DIMENSOES_UTM.map(({ chave }) => {
@@ -834,6 +859,8 @@ export async function detalheCrm(clienteId: string, atual: Periodo, anterior: Pe
     temUtm,
     campanhasUtm,
     campanhasFiltradas: [...escolhidas],
+    funisUtm,
+    funisFiltrados: [...funisEscolhidos],
     fontesManuais: cx.fontes_anuncio != null,
     atual: numerosCrm(negocios, cx, atual),
     anterior: numerosCrm(negocios, cx, anterior),

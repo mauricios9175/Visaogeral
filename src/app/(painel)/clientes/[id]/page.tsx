@@ -63,7 +63,9 @@ export default async function PaginaCliente({ params, searchParams }: PageProps<
     gnivel?: string; gcampanha?: string; ggrupo?: string; // navegação no Google
     mconta?: string; // Meta: só uma conta de anúncio (clientes com mais de uma)
     utmc?: string | string[]; rodando?: string; // tabela de UTMs: campanhas escolhidas e "só o que está rodando"
+    utmf?: string | string[]; // tabela de UTMs: funis ("<funil>") ou etapas ("<funil>::<etapa>")
   };
+  const utmFunis = (Array.isArray(busca.utmf) ? busca.utmf : busca.utmf ? [busca.utmf] : []).filter(Boolean).slice(0, 50);
   const utmCampanhas = (Array.isArray(busca.utmc) ? busca.utmc : busca.utmc ? [busca.utmc] : []).filter(Boolean).slice(0, 50);
   const soRodando = busca.rodando === "1";
   const dimensao = (DIMENSOES_UTM.find((x) => x.chave === busca.utm) ?? DIMENSOES_UTM[0]).chave;
@@ -77,7 +79,7 @@ export default async function PaginaCliente({ params, searchParams }: PageProps<
   // O CRM não pode derrubar a tela do cliente: se falhar, mostra o erro só na seção dele.
   const [d, crm, google, { data: historico }] = await Promise.all([
     detalheCliente(id, atual, anterior, { recentes: true, conta: mconta }).catch((e: unknown) => ({ erroGeral: e instanceof Error ? e.message : String(e) })),
-    detalheCrm(id, atual, anterior, { campanhas: utmCampanhas }).catch((e: unknown) => ({ erro: e instanceof Error ? e.message : String(e) })),
+    detalheCrm(id, atual, anterior, { campanhas: utmCampanhas, funis: utmFunis }).catch((e: unknown) => ({ erro: e instanceof Error ? e.message : String(e) })),
     detalheGoogle(id, atual, anterior).catch((e: unknown) => ({ erro: e instanceof Error ? e.message : String(e) })),
     db().from("acoes_log").select("*").eq("cliente_id", id).order("criado_em", { ascending: false }).limit(30),
   ]);
@@ -864,7 +866,11 @@ function TabelaUtm({ crm, dimensao, base, qs, periodo, gastos, filtro }: {
   const linhas = crm.porUtm[dimensao].filter((l) => !filtro.rodando || !nivel || l.nome === "(sem UTM)" || filtro.ativos[nivel].has(chaveDe(l.nome)));
   const escondidas = crm.porUtm[dimensao].length - linhas.length;
   // os filtros seguem junto ao trocar de aba
-  const qsFiltro = [...crm.campanhasFiltradas.map((c) => `&utmc=${encodeURIComponent(c)}`), filtro.rodando ? "&rodando=1" : ""].join("");
+  const qsFiltro = [
+    ...crm.campanhasFiltradas.map((c) => `&utmc=${encodeURIComponent(c)}`),
+    ...crm.funisFiltrados.map((f) => `&utmf=${encodeURIComponent(f)}`),
+    filtro.rodando ? "&rodando=1" : "",
+  ].join("");
   const investido = (nome: string) => (nivel && nome !== "(sem UTM)" ? gastos[nivel].get(chaveDe(nome)) ?? null : null);
   const csv = `/api/crm/exportar?cliente=${crm.conexao.cliente_id}&de=${periodo.desde}&ate=${periodo.ate}`;
   return (
@@ -885,13 +891,15 @@ function TabelaUtm({ crm, dimensao, base, qs, periodo, gastos, filtro }: {
       </div>
       {crm.temUtm && (
         <FiltroUtm
-          key={`${crm.campanhasFiltradas.join("|")}:${filtro.rodando}`}
+          key={`${crm.campanhasFiltradas.join("|")}:${crm.funisFiltrados.join("|")}:${filtro.rodando}`}
+          funis={crm.funisUtm} funisEscolhidos={crm.funisFiltrados}
           campanhas={crm.campanhasUtm.map((c) => ({ ...c, rodando: filtro.ativos.campanha.has(chaveDe(c.nome)) }))}
           escolhidas={crm.campanhasFiltradas} rodando={filtro.rodando} podeRodando={!!nivel} />
       )}
-      {crm.temUtm && (escondidas > 0 || crm.campanhasFiltradas.length > 0) && (
+      {crm.temUtm && (escondidas > 0 || crm.campanhasFiltradas.length > 0 || crm.funisFiltrados.length > 0) && (
         <p className="px-4 pt-2 text-xs text-texto-3">
           {crm.campanhasFiltradas.length > 0 && <>Só leads de {crm.campanhasFiltradas.length === 1 ? "1 campanha" : `${crm.campanhasFiltradas.length} campanhas`}. </>}
+          {crm.funisFiltrados.length > 0 && <>Só leads que estão hoje no(s) funil(is)/etapa(s) escolhido(s). </>}
           {escondidas > 0 && <>{escondidas} linha(s) escondida(s) por não estarem rodando.</>}
         </p>
       )}
