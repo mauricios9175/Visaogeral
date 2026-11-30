@@ -34,6 +34,7 @@ import { ReunioesDoCliente } from "@/components/agenda";
 import { listarTarefas } from "@/lib/tarefas";
 import { hojeISO } from "@/lib/datas";
 import { chaveDe, gastoPorNome, NIVEL_DA_UTM } from "@/lib/agrupar";
+import { FiltroUtm } from "@/components/filtro-utm";
 
 
 // publicar rascunhos (com vídeo) pode levar alguns minutos
@@ -61,7 +62,10 @@ export default async function PaginaCliente({ params, searchParams }: PageProps<
     campanha?: string; conjunto?: string;
     gnivel?: string; gcampanha?: string; ggrupo?: string; // navegação no Google
     mconta?: string; // Meta: só uma conta de anúncio (clientes com mais de uma)
+    utmc?: string | string[]; rodando?: string; // tabela de UTMs: campanhas escolhidas e "só o que está rodando"
   };
+  const utmCampanhas = (Array.isArray(busca.utmc) ? busca.utmc : busca.utmc ? [busca.utmc] : []).filter(Boolean).slice(0, 50);
+  const soRodando = busca.rodando === "1";
   const dimensao = (DIMENSOES_UTM.find((x) => x.chave === busca.utm) ?? DIMENSOES_UTM[0]).chave;
   const { nivel } = busca;
   const filtro = FILTROS.find((f) => f.chave === busca.status) ?? FILTROS[0];
@@ -73,7 +77,7 @@ export default async function PaginaCliente({ params, searchParams }: PageProps<
   // O CRM não pode derrubar a tela do cliente: se falhar, mostra o erro só na seção dele.
   const [d, crm, google, { data: historico }] = await Promise.all([
     detalheCliente(id, atual, anterior, { recentes: true, conta: mconta }).catch((e: unknown) => ({ erroGeral: e instanceof Error ? e.message : String(e) })),
-    detalheCrm(id, atual, anterior).catch((e: unknown) => ({ erro: e instanceof Error ? e.message : String(e) })),
+    detalheCrm(id, atual, anterior, { campanhas: utmCampanhas }).catch((e: unknown) => ({ erro: e instanceof Error ? e.message : String(e) })),
     detalheGoogle(id, atual, anterior).catch((e: unknown) => ({ erro: e instanceof Error ? e.message : String(e) })),
     db().from("acoes_log").select("*").eq("cliente_id", id).order("criado_em", { ascending: false }).limit(30),
   ]);
@@ -372,6 +376,15 @@ export default async function PaginaCliente({ params, searchParams }: PageProps<
           campanha: gastoPorNome([...d.campanhas, ...(g?.campanhas ?? [])]),
           conjunto: gastoPorNome(d.conjuntos),
           anuncio: gastoPorNome(d.anuncios),
+        }}
+        filtroUtm={{
+          rodando: soRodando,
+          // nomes (como chave) do que está rodando agora no Meta e no Google, para "Só o que está rodando"
+          ativos: {
+            campanha: nomesAtivos([...d.campanhas.filter((x) => ATIVOS.includes(x.status ?? "")), ...(g?.campanhas ?? []).filter((x) => x.status === "ENABLED")]),
+            conjunto: nomesAtivos(d.conjuntos.filter((x) => ATIVOS.includes(x.status ?? ""))),
+            anuncio: nomesAtivos(d.anuncios.filter((x) => ATIVOS.includes(x.status ?? ""))),
+          },
         }} />
 
       {!!historico?.length && <Historico itens={historico as ItemHistorico[]} />}
@@ -663,7 +676,15 @@ function Tabela({ linhas, meta, nivel, voltar, abrir, destinos }: {
 
 type GastosPorNivel = Record<"campanha" | "conjunto" | "anuncio", Map<string, number>>;
 
-function SecaoCrm({ crm, gasto, gastoAnterior, base, comGoogle, dimensao, qs, periodo, gastos, puxando = false }: {
+/** Chaves dos nomes (atuais e antigos) de uma lista de campanhas/conjuntos/anúncios. */
+function nomesAtivos(itens: { nome: string; nomesAntigos?: string[] }[]) {
+  return new Set(itens.flatMap((x) => [x.nome, ...(x.nomesAntigos ?? [])]).map(chaveDe));
+}
+
+type FiltroUtmTela = { rodando: boolean; ativos: Record<"campanha" | "conjunto" | "anuncio", Set<string>> };
+
+function SecaoCrm({ crm, gasto, gastoAnterior, base, comGoogle, dimensao, qs, periodo, gastos, filtroUtm, puxando = false }: {
+  filtroUtm: FiltroUtmTela;
   crm: Awaited<ReturnType<typeof detalheCrm>> | { erro: string };
   puxando?: boolean; // CRM novo: o painel ainda está puxando os últimos 6 meses
   gasto: number;
@@ -767,7 +788,7 @@ function SecaoCrm({ crm, gasto, gastoAnterior, base, comGoogle, dimensao, qs, pe
         </div>
       )}
 
-      <TabelaUtm crm={crm} dimensao={dimensao} base={base} qs={qs} periodo={periodo} gastos={gastos} />
+      <TabelaUtm crm={crm} dimensao={dimensao} base={base} qs={qs} periodo={periodo} gastos={gastos} filtro={filtroUtm} />
 
       <MotivosPerda m={crm.motivosPerda} />
 
@@ -828,7 +849,8 @@ function SecaoCrm({ crm, gasto, gastoAnterior, base, comGoogle, dimensao, qs, pe
 }
 
 /** Leads, qualificados e vendas por UTM, com abas para cada parâmetro. */
-function TabelaUtm({ crm, dimensao, base, qs, periodo, gastos }: {
+function TabelaUtm({ crm, dimensao, base, qs, periodo, gastos, filtro }: {
+  filtro: FiltroUtmTela;
   crm: NonNullable<Awaited<ReturnType<typeof detalheCrm>>>;
   dimensao: DimensaoUtm;
   base: string;
@@ -836,9 +858,13 @@ function TabelaUtm({ crm, dimensao, base, qs, periodo, gastos }: {
   periodo: { desde: string; ate: string };
   gastos: GastosPorNivel;
 }) {
-  const linhas = crm.porUtm[dimensao];
   // investido: gasto do anúncio/conjunto/campanha com o mesmo nome da UTM (utm_source não tem como cruzar)
   const nivel = NIVEL_DA_UTM[dimensao];
+  // "só o que está rodando": some com as linhas cujo nome não bate com nada ativo (o "(sem UTM)" fica)
+  const linhas = crm.porUtm[dimensao].filter((l) => !filtro.rodando || !nivel || l.nome === "(sem UTM)" || filtro.ativos[nivel].has(chaveDe(l.nome)));
+  const escondidas = crm.porUtm[dimensao].length - linhas.length;
+  // os filtros seguem junto ao trocar de aba
+  const qsFiltro = [...crm.campanhasFiltradas.map((c) => `&utmc=${encodeURIComponent(c)}`), filtro.rodando ? "&rodando=1" : ""].join("");
   const investido = (nome: string) => (nivel && nome !== "(sem UTM)" ? gastos[nivel].get(chaveDe(nome)) ?? null : null);
   const csv = `/api/crm/exportar?cliente=${crm.conexao.cliente_id}&de=${periodo.desde}&ate=${periodo.ate}`;
   return (
@@ -847,7 +873,7 @@ function TabelaUtm({ crm, dimensao, base, qs, periodo, gastos }: {
         <span className="px-2 font-medium">Origem por UTM</span>
         {DIMENSOES_UTM.map((d) => (
           <Link
-            key={d.chave} href={`${base}?${qs}&utm=${d.chave}#utm`} title={d.dica}
+            key={d.chave} href={`${base}?${qs}&utm=${d.chave}${qsFiltro}#utm`} title={d.dica}
             className={`rounded-md px-3 py-1 ${d.chave === dimensao ? "bg-fundo font-medium" : "text-texto-2 hover:text-texto"}`}
           >
             {d.rotulo}
@@ -857,6 +883,18 @@ function TabelaUtm({ crm, dimensao, base, qs, periodo, gastos }: {
           Baixar planilha (CSV)
         </a>
       </div>
+      {crm.temUtm && (
+        <FiltroUtm
+          key={`${crm.campanhasFiltradas.join("|")}:${filtro.rodando}`}
+          campanhas={crm.campanhasUtm.map((c) => ({ ...c, rodando: filtro.ativos.campanha.has(chaveDe(c.nome)) }))}
+          escolhidas={crm.campanhasFiltradas} rodando={filtro.rodando} podeRodando={!!nivel} />
+      )}
+      {crm.temUtm && (escondidas > 0 || crm.campanhasFiltradas.length > 0) && (
+        <p className="px-4 pt-2 text-xs text-texto-3">
+          {crm.campanhasFiltradas.length > 0 && <>Só leads de {crm.campanhasFiltradas.length === 1 ? "1 campanha" : `${crm.campanhasFiltradas.length} campanhas`}. </>}
+          {escondidas > 0 && <>{escondidas} linha(s) escondida(s) por não estarem rodando.</>}
+        </p>
+      )}
       {!crm.temUtm ? (
         <p className="p-4 text-sm text-texto-3">
           Nenhum negócio com UTM ainda. No Ávora, as UTMs vêm da atribuição do contato (clique em “Sincronizar agora” na

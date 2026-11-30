@@ -766,7 +766,10 @@ export async function detalheDosMeses(clienteId: string, meses: string[]) {
   return resultado;
 }
 
-export async function detalheCrm(clienteId: string, atual: Periodo, anterior: Periodo) {
+export async function detalheCrm(clienteId: string, atual: Periodo, anterior: Periodo, opcoes: {
+  /** tabela de UTMs: só os negócios destas campanhas (utm_campaign) */
+  campanhas?: string[];
+} = {}) {
   const cx = await conexaoResumo(clienteId);
   if (!cx) return null;
   // UTMs: atribuição do CRM + campos personalizados ("Campanha", "Criativo", "Público"…), conforme o mapa do cliente
@@ -795,10 +798,22 @@ export async function detalheCrm(clienteId: string, atual: Periodo, anterior: Pe
       destaques: Object.entries(n.campos ?? {}).filter(([k]) => CAMPO_VALOR.test(k)),
     }));
 
+  // campanhas (utm_campaign) com leads ou vendas no período, para o filtro da tabela de UTMs
+  const porCampanha = new Map<string, number>();
+  for (const n of negocios) {
+    const c = n.utm_campaign?.trim();
+    if (!c) continue;
+    const conta = noPeriodo(n.criado_em, atual) ? 1 : n.ganho === true && noPeriodo(n.fechado_em, atual) ? 0 : -1;
+    if (conta >= 0) porCampanha.set(c, (porCampanha.get(c) ?? 0) + conta);
+  }
+  const campanhasUtm = [...porCampanha.entries()].map(([nome, leads]) => ({ nome, leads })).sort((a, b) => b.leads - a.leads || a.nome.localeCompare(b.nome));
+  const escolhidas = new Set((opcoes.campanhas ?? []).map((c) => c.trim()).filter(Boolean));
+  const paraUtm = escolhidas.size ? negocios.filter((n) => escolhidas.has(n.utm_campaign?.trim() ?? "")) : negocios;
+
   // origem por UTM: uma tabela para cada dimensão (Origem, Mídia, Campanha, Conteúdo, Termo)
   const porUtm = Object.fromEntries(DIMENSOES_UTM.map(({ chave }) => {
     const g = new Map<string, NegocioCrm[]>();
-    for (const n of negocios) {
+    for (const n of paraUtm) {
       const v = n[chave]?.trim() || "(sem UTM)";
       g.set(v, [...(g.get(v) ?? []), n]);
     }
@@ -817,6 +832,8 @@ export async function detalheCrm(clienteId: string, atual: Periodo, anterior: Pe
     nomesFunil: (() => { const { leads, vendas, passos } = funilDaConexao(cx); return { leads, vendas, passos: passos.map((x) => x.nome) }; })(),
     porUtm,
     temUtm,
+    campanhasUtm,
+    campanhasFiltradas: [...escolhidas],
     fontesManuais: cx.fontes_anuncio != null,
     atual: numerosCrm(negocios, cx, atual),
     anterior: numerosCrm(negocios, cx, anterior),
