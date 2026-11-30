@@ -102,7 +102,8 @@ export function ajustarColunas(tabela: HTMLTableElement): () => void {
     alca.addEventListener("pointerdown", apertar);
     alca.addEventListener("click", parar);
     alca.addEventListener("dblclick", automatico);
-    limpar.push(() => { alca.removeEventListener("pointerdown", apertar); alca.removeEventListener("click", parar); alca.removeEventListener("dblclick", automatico); soltar(); });
+    // ao desligar, a alça sai junto (montar de novo cria outra, com os eventos certos)
+    limpar.push(() => { alca.removeEventListener("pointerdown", apertar); alca.removeEventListener("click", parar); alca.removeEventListener("dblclick", automatico); soltar(); alca.remove(); });
   }
 
   pintarTudo();

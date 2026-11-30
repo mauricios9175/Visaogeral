@@ -34,6 +34,32 @@ export function Ordenavel({ children, busca, minimoBusca = 12, chave, compacto, 
   const [q, setQ] = useState("");
   const [linhas, setLinhas] = useState({ total: 0, visiveis: 0 });
   const [opcoes, setOpcoes] = useState({ compacto: compacto === "ligado", situacao: false, plataformas: false });
+  // muda quando o cabeçalho da tabela muda (outra aba, colunas novas): monta de novo a ordenação e as alças de largura
+  const [cabecalhoAtual, setCabecalhoAtual] = useState(0);
+
+  useEffect(() => {
+    const thead = ref.current?.querySelector("table")?.tHead;
+    if (!thead) return;
+    const assinatura = () => {
+      const linha = thead.rows[thead.rows.length - 1];
+      return Array.from(linha?.cells ?? []).map((th) => {
+        const titulo = Array.from(th.childNodes)
+          .filter((n) => !(n instanceof HTMLElement && (n.dataset.seta !== undefined || n.dataset.alca !== undefined)))
+          .map((n) => n.textContent ?? "").join("").trim();
+        // o React troca o texto do título apagando o que pusemos dentro (a alça): isso também conta como mudança
+        return `${titulo}${th.querySelector("[data-alca]") ? "" : "*"}`;
+      }).join("|");
+    };
+    let ultimo = assinatura().replace(/\*/g, "");
+    const observador = new MutationObserver(() => {
+      const a = assinatura();
+      if (!a.includes("*") && a === ultimo) return; // nossas próprias alças e setas
+      ultimo = a.replace(/\*/g, "");
+      setCabecalhoAtual((v) => v + 1);
+    });
+    observador.observe(thead, { childList: true, subtree: true, characterData: true });
+    return () => observador.disconnect();
+  }, []);
 
   // escolhas guardadas no navegador (lidas depois de montar, para o servidor e o navegador começarem iguais)
   useEffect(() => {
@@ -134,6 +160,7 @@ export function Ordenavel({ children, busca, minimoBusca = 12, chave, compacto, 
     }
 
     // o servidor trocou as linhas (ex.: depois de uma ação): reaplica a ordem escolhida
+    estado.current = null; // cabeçalho novo: volta à ordem original
     const desligarColunas = ajustarColunas(tabela);
     observador = new MutationObserver(() => {
       if (estado.current) aplicar();
@@ -146,7 +173,7 @@ export function Ordenavel({ children, busca, minimoBusca = 12, chave, compacto, 
       desligarColunas();
       cliques.forEach(([th, f]) => th.removeEventListener("click", f));
     };
-  }, []);
+  }, [cabecalhoAtual]);
 
   // busca: esconde as linhas que não têm o texto
   useEffect(() => {
