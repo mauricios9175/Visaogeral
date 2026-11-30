@@ -110,5 +110,59 @@ export function ajustarColunas(tabela: HTMLTableElement): () => void {
   // linhas novas (outra página, outro filtro, atualização do servidor): aplica as larguras guardadas
   const observador = new MutationObserver(() => { pintarTudo(); observador.takeRecords(); });
   observador.observe(tabela, { childList: true, subtree: true });
+  // duplo clique num texto cortado (…): mostra o texto inteiro numa caixinha, com botão de copiar
+  const verInteiro = (e: MouseEvent) => {
+    const td = (e.target as HTMLElement).closest("td");
+    if (!td || !tabela.contains(td)) return;
+    const cortado = [td, ...Array.from(td.querySelectorAll<HTMLElement>("*"))].find((el) => el.scrollWidth > el.clientWidth + 1);
+    if (!cortado) return;
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    mostrarTextoInteiro(td, (cortado.title || cortado.textContent || "").trim());
+  };
+  tabela.addEventListener("dblclick", verInteiro);
+  limpar.push(() => tabela.removeEventListener("dblclick", verInteiro));
+
   return () => { observador.disconnect(); limpar.forEach((f) => f()); };
+}
+
+/** Caixinha flutuante com o texto inteiro de uma célula; fecha com Esc, clique fora ou rolando a página. */
+function mostrarTextoInteiro(celula: HTMLElement, texto: string) {
+  if (!texto) return;
+  document.querySelector("[data-texto-inteiro]")?.remove();
+  const r = celula.getBoundingClientRect();
+  const caixa = document.createElement("div");
+  caixa.dataset.textoInteiro = "";
+  caixa.setAttribute("role", "dialog");
+  Object.assign(caixa.style, {
+    position: "fixed", zIndex: "60", left: `${Math.max(8, Math.min(r.left, window.innerWidth - 420))}px`,
+    top: `${Math.min(r.bottom + 4, window.innerHeight - 120)}px`, maxWidth: "min(600px, calc(100vw - 16px))",
+    background: "var(--superficie-2)", color: "var(--texto)", border: "1px solid var(--destaque)", borderRadius: "10px",
+    padding: "8px 10px", fontSize: "13px", lineHeight: "1.45", boxShadow: "0 10px 30px rgb(0 0 0 / 0.45)",
+    display: "flex", gap: "10px", alignItems: "flex-start", wordBreak: "break-word", whiteSpace: "normal",
+  });
+  const p = document.createElement("span");
+  p.textContent = texto;
+  p.style.flex = "1";
+  p.style.userSelect = "text";
+  const copiar = document.createElement("button");
+  copiar.type = "button";
+  copiar.textContent = "Copiar";
+  Object.assign(copiar.style, { flexShrink: "0", fontSize: "12px", color: "var(--destaque-texto)", textDecoration: "underline" });
+  copiar.onclick = () => { navigator.clipboard?.writeText(texto).then(() => { copiar.textContent = "✓ Copiado"; }, () => null); };
+  caixa.append(p, copiar);
+  document.body.appendChild(caixa);
+  const fechar = (ev?: Event) => {
+    if (ev instanceof KeyboardEvent && ev.key !== "Escape") return;
+    if (ev?.type === "pointerdown" && caixa.contains(ev.target as Node)) return;
+    caixa.remove();
+    document.removeEventListener("keydown", fechar);
+    document.removeEventListener("pointerdown", fechar, true);
+    window.removeEventListener("scroll", fechar, true);
+  };
+  setTimeout(() => {
+    document.addEventListener("keydown", fechar);
+    document.addEventListener("pointerdown", fechar, true);
+    window.addEventListener("scroll", fechar, true);
+  }, 0);
 }
