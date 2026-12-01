@@ -538,10 +538,8 @@ function somarMeta(a: ItemMeta, b: ItemMeta): ItemMeta {
 
 function celulasMeta(nome: string, l: ItemMeta) {
   const div = (x: number, y: number) => (y > 0 ? x / y : null);
-  return [
-    nome, inteiro(l.resultados), dinheiro(div(l.gasto, l.resultados)), dinheiro(l.gasto), inteiro(l.impressoes),
-    inteiro(l.cliques_link), dinheiro(div(l.gasto, l.cliques_link)), pct(div(l.cliques_link * 100, l.impressoes)), dinheiro(div(l.gasto * 1000, l.impressoes)),
-  ];
+  // só o que o cliente usa: o nome inteiro importa mais que impressões, cliques, CPC e CPM
+  return [nome, inteiro(l.resultados), dinheiro(div(l.gasto, l.resultados)), dinheiro(l.gasto), pct(div(l.cliques_link * 100, l.impressoes))];
 }
 
 /**
@@ -552,18 +550,21 @@ function linhasMeta(ls: LinhaTabela[], ordenar: "gasto" | "resultados", juntar: 
   const grupos = juntar
     ? agruparPorNome<ItemMeta>(ls, (l) => l.nome, juntar === "publico" ? nomeDoPublico : nomeDoAnuncio, somarMeta)
         // corta o nome antes de acrescentar quantos foram juntados, para o "(3x)" não sumir
-        .map((g) => ({ ...g.item, nome: g.juntos > 1 ? `${curto(g.nome, 34)} (${g.juntos}x)` : g.nome }))
+        .map((g) => ({ ...g.item, nome: g.juntos > 1 ? `${curto(g.nome, NOME_TABELA - 6)} (${g.juntos}x)` : curto(g.nome, NOME_TABELA) }))
     : ls;
   const ordenados = [...grupos].sort((a, b) => b[ordenar] - a[ordenar] || b.gasto - a.gasto);
   const mostrados = ordenados.length > LINHAS_POR_TABELA + 1 ? ordenados.slice(0, LINHAS_POR_TABELA) : ordenados;
   const resto = ordenados.slice(mostrados.length);
   return [
-    ...mostrados.map((l) => celulasMeta(curto(l.nome, 40), l)),
+    ...mostrados.map((l) => celulasMeta(curto(l.nome, NOME_TABELA), l)),
     ...(resto.length ? [celulasMeta(`Outros (${resto.length})`, resto.reduce(somarMeta))] : []),
   ];
 }
 // sem "Alcance": o alcance somado de vários conjuntos não é o alcance real, e assim os valores cabem sem quebrar
-const CABECALHO_META = ["", "Resultados", "Custo por resultado", "Valor gasto", "Impressões", "Cliques no link", "CPC", "CTR", "CPM"];
+const CABECALHO_META = ["", "Resultados", "Custo por resultado", "Valor gasto", "CTR"];
+/** Até quantas letras do nome cabem na coluna de nomes (metade da tabela; nomes maiores quebram em duas linhas). */
+const NOME_TABELA = 110;
+const LARGURA_NOME = 0.52;
 
 /** Ordem dos slides de qualificação: público e anúncio primeiro. */
 export const ORDEM_QUALIFICACAO: DimensaoUtm[] = ["utm_medium", "utm_content", "utm_campaign", "utm_term", "utm_source"];
@@ -905,17 +906,17 @@ async function preencherRelatorio(p: PedidoRelatorio, cfg: ConfigEmpresa) {
   const totalMeta = celulasMeta("Total", { ...meta.atual, nome: "Total" });
   preencher("tabela:conjuntos", meta.conjuntos.length
     ? (pg, c) => tabela(pg, c, [p.agrupar ? "Público" : "Conjunto de anúncios", ...CABECALHO_META.slice(1)],
-        linhasMeta(meta.conjuntos, "gasto", p.agrupar ? "publico" : null), { total: totalMeta, larguraPrimeira: 0.3 })
+        linhasMeta(meta.conjuntos, "gasto", p.agrupar ? "publico" : null), { total: totalMeta, larguraPrimeira: LARGURA_NOME })
     : null);
   preencher("tabela:anuncios", meta.anuncios.length
     ? (pg, c) => tabela(pg, c, ["Anúncio", ...CABECALHO_META.slice(1)],
-        linhasMeta(meta.anuncios, "resultados", p.agrupar ? "anuncio" : null), { total: totalMeta, larguraPrimeira: 0.3 })
+        linhasMeta(meta.anuncios, "resultados", p.agrupar ? "anuncio" : null), { total: totalMeta, larguraPrimeira: LARGURA_NOME })
     : null);
   const campanhasG = (google?.campanhas ?? []).filter((x) => x.gasto > 0);
   preencher("tabela:google", campanhasG.length
-    ? (pg, c) => tabela(pg, c, ["Campanha", "Conversões", "Custo por conversão", "Valor gasto", "Impressões", "Cliques", "CPC", "CTR"],
-        campanhasG.slice(0, LINHAS_POR_TABELA + 1).map((x) => [curto(x.nome), inteiro(x.conversoes), dinheiro(x.cpa), dinheiro(x.gasto), inteiro(x.impressoes), inteiro(x.cliques), dinheiro(x.cpc), pct(x.ctr)]),
-        { total: ["Total", inteiro(google!.atual.conversoes), dinheiro(google!.atual.cpa), dinheiro(google!.atual.gasto), inteiro(google!.atual.impressoes), inteiro(google!.atual.cliques), dinheiro(google!.atual.cpc), pct(google!.atual.ctr)], larguraPrimeira: 0.32 })
+    ? (pg, c) => tabela(pg, c, ["Campanha", "Conversões", "Custo por conversão", "Valor gasto", "CTR"],
+        campanhasG.slice(0, LINHAS_POR_TABELA + 1).map((x) => [curto(x.nome, NOME_TABELA), inteiro(x.conversoes), dinheiro(x.cpa), dinheiro(x.gasto), pct(x.ctr)]),
+        { total: ["Total", inteiro(google!.atual.conversoes), dinheiro(google!.atual.cpa), dinheiro(google!.atual.gasto), pct(google!.atual.ctr)], larguraPrimeira: LARGURA_NOME })
     : null);
   // Qualificação: um slide para cada UTM escolhida (público, anúncio, campanha…); nenhuma = sem o slide
   // investido de cada UTM: gasto do anúncio/conjunto/campanha com o mesmo nome
@@ -936,7 +937,7 @@ async function preencherRelatorio(p: PedidoRelatorio, cfg: ConfigEmpresa) {
     const grupos = (p.agrupar && d !== "utm_source"
       ? agruparPorNome(bruto, (x) => x.nome,
           (n) => (n === "(sem UTM)" ? n : d === "utm_content" ? nomeDoAnuncio(n) : nomeDoPublico(n)), somarQ)
-          .map((g) => ({ ...g.item, nome: g.juntos > 1 ? `${curto(g.nome, 40)} (${g.juntos}x)` : g.nome }))
+          .map((g) => ({ ...g.item, nome: g.juntos > 1 ? `${curto(g.nome, 64)} (${g.juntos}x)` : g.nome }))
       : bruto)
       .sort((a, b) => Number(a.nome === "(sem UTM)") - Number(b.nome === "(sem UTM)") || b.funil.faturamento - a.funil.faturamento || b.funil.vendas - a.funil.vendas || b.funil.leads - a.funil.leads);
     const mostrados = grupos.length > LINHAS_POR_TABELA + 1 ? grupos.slice(0, LINHAS_POR_TABELA) : grupos;
@@ -980,11 +981,11 @@ async function preencherRelatorio(p: PedidoRelatorio, cfg: ConfigEmpresa) {
           [titulo, funil.leads, ...nomesPassos, funil.vendas, `${funil.leads} → ${funil.vendas.toLowerCase()}`, "Valor das vendas",
             ...(NIVEL_DA_UTM[q.d] ? ["Investido"] : [])],
           q.linhas.map((x) => [
-            curto(x.nome, nomesPassos.length > 2 ? 42 : 52), inteiro(x.funil.leads), ...nomesPassos.map((n) => inteiro(x.funil.passos.find((y) => y.nome === n)?.valor)),
+            curto(x.nome, nomesPassos.length > 2 ? 70 : 85), inteiro(x.funil.leads), ...nomesPassos.map((n) => inteiro(x.funil.passos.find((y) => y.nome === n)?.valor)),
             inteiro(x.funil.vendas), pct(taxa(x.funil.vendas, x.funil.leads)), dinheiro(x.funil.faturamento),
             ...(NIVEL_DA_UTM[q.d] ? [dinheiro(x.gasto)] : []),
           ]),
-          { larguraPrimeira: nomesPassos.length > 2 ? 0.27 : 0.34 }));
+          { larguraPrimeira: nomesPassos.length > 2 ? 0.34 : 0.4 }));
       });
     }
   }
