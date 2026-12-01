@@ -60,3 +60,28 @@ export function completarUtms(
   }
   return out;
 }
+
+/**
+ * RD Station CRM: o campo "Campanha" do negócio guarda o PÚBLICO (conjunto de anúncios) de onde o lead veio,
+ * e o RD quase nunca traz UTM nem "Fonte". Então, só nos negócios do RD (id "rd_crm:…"):
+ * - Mídia (utm_medium) = a Campanha do RD, quando não houver UTM;
+ * - Origem (utm_source) = facebook ou google, pelo jeito do nome ([IG], [FB], Google…);
+ * - Fonte = "Campanha do RD (anúncio)", que conta como fonte de anúncio, quando a Fonte do RD estiver vazia.
+ * Feito na leitura: vale para todos os clientes com RD, sem sincronizar de novo.
+ */
+export const FONTE_CAMPANHA_RD = "Campanha do RD (anúncio)";
+
+export function campanhaRdComoUtm<T extends {
+  id?: string | null; campanha?: string | null; origem?: string | null; utm_source?: string | null; utm_medium?: string | null;
+}>(n: T): T {
+  const campanha = n.campanha?.trim();
+  if (!campanha || !String(n.id ?? "").startsWith("rd_crm:")) return n;
+  const plataforma = /google|gads|adwords|youtube|pmax|\[(gg|gads|google)\]/i.test(campanha) ? "google"
+    : /\[(ig|fb|insta|face|meta)\]|instagram|facebook|\bmeta\b/i.test(campanha) ? "facebook" : null;
+  return {
+    ...n,
+    utm_medium: n.utm_medium?.trim() || campanha,
+    utm_source: n.utm_source?.trim() || plataforma || n.utm_source || null,
+    origem: n.origem?.trim() || FONTE_CAMPANHA_RD,
+  };
+}

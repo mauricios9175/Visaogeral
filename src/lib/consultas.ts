@@ -2,7 +2,7 @@ import "server-only";
 import { db, type Cliente, type ContaAnuncio, type Metricas } from "./db";
 import { progressoDoMes, hojeISO, somarDias as somarDiasISO, type Periodo } from "./datas";
 import { dinheiro as dinheiroBR } from "./formato";
-import { completarUtms, type MapaUtm } from "./utm";
+import { campanhaRdComoUtm, completarUtms, FONTE_CAMPANHA_RD, type MapaUtm } from "./utm";
 import { normalizarFunil, type FunilCliente, type NumerosFunil } from "./funil";
 import { saldosGoogle, somarGoogle, type LinhaGoogle, type NumerosGoogle } from "./consultas-google";
 
@@ -548,6 +548,8 @@ const FONTE_ANUNCIO_AUTO = /facebook|meta|instagram|google|tiktok|linkedin|\bads
 export const SEM_FONTE = "(sem fonte)";
 
 export function ehFonteAnuncio(fonte: string | null, escolhidas: string[] | null) {
+  // RD: negócio sem Fonte mas com a Campanha (público) preenchida veio de anúncio
+  if (fonte === FONTE_CAMPANHA_RD) return true;
   // sem fonte: só conta se o usuário marcou "(sem fonte)" na lista
   if (!fonte?.trim()) return !!escolhidas?.includes(SEM_FONTE);
   return escolhidas ? escolhidas.includes(fonte) : FONTE_ANUNCIO_AUTO.test(fonte);
@@ -647,9 +649,11 @@ export async function negociosDe(clienteIds: string[], desde: string) {
       .or(`criado_em.gte.${limite},fechado_em.gte.${limite}`).order("id").range(de, ate),
   );
   // sem o SQL 0020 (motivo de perda) ou o 0011 (UTMs), segue sem essas colunas
-  return buscar(`${COLUNAS_NEGOCIO}, ${COLUNAS_UTM}, motivo_perda`)
+  const lista = await buscar(`${COLUNAS_NEGOCIO}, ${COLUNAS_UTM}, motivo_perda`)
     .catch(() => buscar(`${COLUNAS_NEGOCIO}, ${COLUNAS_UTM}`))
     .catch(() => buscar(COLUNAS_NEGOCIO));
+  // RD: a Campanha do negócio (o público) vira a Mídia/Origem/Fonte quando não há UTM
+  return lista.map(campanhaRdComoUtm);
 }
 
 const COLUNAS_CONEXAO = "cliente_id, pipeline_id, etapa_qualificado_ordem, fontes_anuncio, ultima_sync, ultimo_erro";
@@ -891,9 +895,9 @@ export function motivosDePerda(negocios: NegocioCrm[], cx: ConexaoResumo, p: { d
 
 /** Fontes distintas dos negócios do cliente (para escolher quais são de anúncio). */
 export async function fontesDoCliente(clienteId: string) {
-  const linhas = await buscarTudo<{ origem: string | null }>((de, ate) =>
-    db().from("crm_negocios").select("origem").eq("cliente_id", clienteId).order("id").range(de, ate),
-  );
+  const linhas = (await buscarTudo<{ id: string; origem: string | null; campanha: string | null }>((de, ate) =>
+    db().from("crm_negocios").select("id, origem, campanha").eq("cliente_id", clienteId).order("id").range(de, ate),
+  )).map(campanhaRdComoUtm);
   const contagem = new Map<string, number>();
   for (const l of linhas) {
     const f = l.origem?.trim() || SEM_FONTE;

@@ -33,6 +33,7 @@ export async function enfileirarHistorico(plataforma: Plataforma, conta: string)
  */
 export async function processarFilaHistorico(orcamentoMs = 230_000) {
   const inicio = Date.now();
+  await recalcularRdUmaVez().catch(() => null);
   const { data } = await db().from("configuracoes").select("chave, valor").like("chave", "historico_fila:%");
   const fila = ((data ?? []) as { chave: string; valor: Pendente }[]).sort((x, y) => x.valor.criadoEm.localeCompare(y.valor.criadoEm));
   const hoje = hojeISO();
@@ -115,4 +116,24 @@ async function talvezGravarMensal(plataforma: Plataforma, id: string, desde: str
   }
   const valor: Pendente = { desde: `${desde.slice(0, 7)}-01`, proximo: `${desde.slice(0, 7)}-01`, criadoEm: new Date().toISOString() };
   await db().from("configuracoes").upsert({ chave: chave("mensal", clienteId), valor, atualizado_em: valor.criadoEm });
+}
+
+/**
+ * Uma vez só: a Campanha do RD (o público) passou a contar como UTM e fonte de anúncio. Põe na fila o histórico
+ * mensal dos últimos 12 meses de cada cliente com RD, para os meses já gravados serem recalculados com a regra nova.
+ */
+async function recalcularRdUmaVez() {
+  const marca = "migracao:rd_campanha";
+  const { data: feito } = await db().from("configuracoes").select("chave").eq("chave", marca).maybeSingle();
+  if (feito) return;
+  const { data: rds } = await db().from("crm_conexoes").select("cliente_id").eq("tipo", "rd_crm");
+  const [a, m] = hojeISO().split("-").map(Number);
+  const t = m - 1 - 12;
+  const desde = `${a + Math.floor(t / 12)}-${String(((t % 12) + 12) % 12 + 1).padStart(2, "0")}-01`;
+  const agora = new Date().toISOString();
+  for (const r of rds ?? []) {
+    const valor: Pendente = { desde, proximo: desde, criadoEm: agora };
+    await db().from("configuracoes").upsert({ chave: chave("mensal", r.cliente_id as string), valor, atualizado_em: agora });
+  }
+  await db().from("configuracoes").upsert({ chave: marca, valor: { em: agora, clientes: (rds ?? []).length }, atualizado_em: agora });
 }
