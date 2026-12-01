@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { ConfigEmpresa, LayoutRelatorio, LogoEmpresa } from "@/lib/empresas";
 import { enviarImagem } from "./enviar-midia";
+import { COLUNAS_PADRAO, COLUNAS_RELATORIO, colunasValidas, type ColunaRelatorio } from "@/lib/colunas-relatorio";
 
 type Empresa = ConfigEmpresa & { clientes: number; ativos: number; logoUrl?: string | null };
 type Layout = { chave: string; nome: string; descricao: string };
@@ -32,7 +33,12 @@ function Previa({ e, logo }: { e: Pick<ConfigEmpresa, "primaria" | "destaque" | 
 }
 
 function CartaoEmpresa({ e, layouts, fontes, aoSalvar }: { e: Empresa; layouts: Layout[]; fontes: string[]; aoSalvar: (lista: Empresa[]) => void }) {
-  const [f, setF] = useState(e);
+  const [f, setF] = useState(() => ({ ...e, colunas: colunasValidas(e.colunas) }));
+  const alternarColuna = (c: ColunaRelatorio) => setF((x) => {
+    const tem = x.colunas.includes(c);
+    if (tem && x.colunas.length === 1) return x; // pelo menos uma
+    return { ...x, colunas: colunasValidas(tem ? x.colunas.filter((y) => y !== c) : [...x.colunas, c]) };
+  });
   const [estado, setEstado] = useState<string | null>(null);
   const [logoPrevia, setLogoPrevia] = useState<string | null>(e.logoUrl ?? null);
   const [enviando, setEnviando] = useState(false);
@@ -65,7 +71,8 @@ function CartaoEmpresa({ e, layouts, fontes, aoSalvar }: { e: Empresa; layouts: 
       setEnviando(false);
     }
   }
-  const mudou = JSON.stringify([f.nome, f.layout, f.relatorioMensal, f.primaria, f.destaque, f.fonte]) !== JSON.stringify([e.nome, e.layout, e.relatorioMensal, e.primaria, e.destaque, e.fonte]);
+  const mudou = JSON.stringify([f.nome, f.layout, f.relatorioMensal, f.primaria, f.destaque, f.fonte, f.colunas])
+    !== JSON.stringify([e.nome, e.layout, e.relatorioMensal, e.primaria, e.destaque, e.fonte, colunasValidas(e.colunas)]);
 
   async function salvar() {
     if (f.nome.trim() !== e.nome && e.clientes > 0 && !confirm(`Renomear “${e.nome}” para “${f.nome.trim()}” em ${e.clientes} cliente(s)?`)) return;
@@ -119,6 +126,26 @@ function CartaoEmpresa({ e, layouts, fontes, aoSalvar }: { e: Empresa; layouts: 
           <input type="checkbox" checked={f.relatorioMensal} onChange={(x) => setF({ ...f, relatorioMensal: x.target.checked })} />
           Recebe relatório todo mês <span className="text-xs text-texto-3">(lembrete nas tarefas e no checklist)</span>
         </label>
+        <div className="space-y-1.5 md:col-span-2">
+          <span className="text-xs text-texto-3">
+            Números nas tabelas de públicos, anúncios e campanhas do Google
+            {" "}<span className="text-texto-3">(menos colunas = o nome aparece mais inteiro)</span>
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {COLUNAS_RELATORIO.map((c) => {
+              const on = f.colunas.includes(c.chave);
+              return (
+                <button key={c.chave} type="button" aria-pressed={on} onClick={() => alternarColuna(c.chave)}
+                  className={`rounded-full border px-3 py-1 text-xs ${on ? "border-destaque bg-destaque-bg font-semibold text-texto" : "border-borda text-texto-2 hover:text-texto"}`}>
+                  {on ? "✓ " : ""}{c.rotulo}
+                </button>
+              );
+            })}
+            {JSON.stringify(f.colunas) !== JSON.stringify(COLUNAS_PADRAO) && (
+              <button type="button" onClick={() => setF({ ...f, colunas: [...COLUNAS_PADRAO] })} className="px-1 text-xs text-destaque underline">voltar ao padrão</button>
+            )}
+          </div>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-borda bg-fundo p-3 text-sm">

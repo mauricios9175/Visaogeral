@@ -13,6 +13,7 @@ import { dinheiro, inteiro, pct } from "./formato";
 import { agruparPorNome, chaveDe, gastoPorNome, NIVEL_DA_UTM, nomeDoAnuncio, nomeDoPublico } from "./agrupar";
 import type { NumerosFunil } from "./funil";
 import { hojeISO, somarDias, type Periodo } from "./datas";
+import { COLUNAS_RELATORIO, colunasValidas, type ColunaRelatorio } from "./colunas-relatorio";
 import { configEmpresa, corDoModelo, guardarModeloEmpresa, LAYOUTS, linkDoLogo, temaDaEmpresa, type ConfigEmpresa, type LayoutRelatorio, type TemaRelatorio } from "./empresas";
 
 // Relatório do cliente no Google Slides: o painel copia o modelo da Propulsão (no Drive do usuário)
@@ -536,17 +537,33 @@ function somarMeta(a: ItemMeta, b: ItemMeta): ItemMeta {
   };
 }
 
-function celulasMeta(nome: string, l: ItemMeta) {
+/** Valores de uma linha nas colunas escolhidas pela empresa (Meta e Google usam as mesmas chaves). */
+function celulasNumeros(colunas: ColunaRelatorio[], v: { resultados: number; gasto: number; impressoes: number; cliques: number }) {
   const div = (x: number, y: number) => (y > 0 ? x / y : null);
-  // só o que o cliente usa: o nome inteiro importa mais que impressões, cliques, CPC e CPM
-  return [nome, inteiro(l.resultados), dinheiro(div(l.gasto, l.resultados)), dinheiro(l.gasto), pct(div(l.cliques_link * 100, l.impressoes))];
+  const valor: Record<ColunaRelatorio, () => string> = {
+    resultados: () => inteiro(v.resultados), custo: () => dinheiro(div(v.gasto, v.resultados)), gasto: () => dinheiro(v.gasto),
+    ctr: () => pct(div(v.cliques * 100, v.impressoes)), cliques: () => inteiro(v.cliques), impressoes: () => inteiro(v.impressoes),
+    cpc: () => dinheiro(div(v.gasto, v.cliques)), cpm: () => dinheiro(div(v.gasto * 1000, v.impressoes)),
+  };
+  return colunas.map((c) => valor[c]());
+}
+
+function celulasMeta(nome: string, l: ItemMeta, colunas: ColunaRelatorio[]) {
+  return [nome, ...celulasNumeros(colunas, { resultados: l.resultados, gasto: l.gasto, impressoes: l.impressoes, cliques: l.cliques_link })];
+}
+
+/** Com menos colunas de números, o nome ganha mais espaço (4 colunas: metade da tabela). */
+function espacoDoNome(colunas: ColunaRelatorio[]) {
+  const larg = colunas.length <= 4 ? 0.52 : colunas.length === 5 ? 0.46 : colunas.length === 6 ? 0.4 : colunas.length === 7 ? 0.34 : 0.3;
+  return { larguraPrimeira: larg, letras: Math.round(larg * 210) };
 }
 
 /**
  * Conjuntos ou anúncios do Meta para a tabela: junta os de mesmo público/criativo (se pedido),
  * ordena, mostra os primeiros e soma o resto numa linha "Outros".
  */
-function linhasMeta(ls: LinhaTabela[], ordenar: "gasto" | "resultados", juntar: "publico" | "anuncio" | null) {
+function linhasMeta(ls: LinhaTabela[], ordenar: "gasto" | "resultados", juntar: "publico" | "anuncio" | null, colunas: ColunaRelatorio[]) {
+  const NOME_TABELA = espacoDoNome(colunas).letras;
   const grupos = juntar
     ? agruparPorNome<ItemMeta>(ls, (l) => l.nome, juntar === "publico" ? nomeDoPublico : nomeDoAnuncio, somarMeta)
         // corta o nome antes de acrescentar quantos foram juntados, para o "(3x)" não sumir
@@ -556,15 +573,12 @@ function linhasMeta(ls: LinhaTabela[], ordenar: "gasto" | "resultados", juntar: 
   const mostrados = ordenados.length > LINHAS_POR_TABELA + 1 ? ordenados.slice(0, LINHAS_POR_TABELA) : ordenados;
   const resto = ordenados.slice(mostrados.length);
   return [
-    ...mostrados.map((l) => celulasMeta(curto(l.nome, NOME_TABELA), l)),
-    ...(resto.length ? [celulasMeta(`Outros (${resto.length})`, resto.reduce(somarMeta))] : []),
+    ...mostrados.map((l) => celulasMeta(curto(l.nome, NOME_TABELA), l, colunas)),
+    ...(resto.length ? [celulasMeta(`Outros (${resto.length})`, resto.reduce(somarMeta), colunas)] : []),
   ];
 }
 // sem "Alcance": o alcance somado de vários conjuntos não é o alcance real, e assim os valores cabem sem quebrar
-const CABECALHO_META = ["", "Resultados", "Custo por resultado", "Valor gasto", "CTR"];
-/** Até quantas letras do nome cabem na coluna de nomes (metade da tabela; nomes maiores quebram em duas linhas). */
-const NOME_TABELA = 110;
-const LARGURA_NOME = 0.52;
+
 
 /** Ordem dos slides de qualificação: público e anúncio primeiro. */
 export const ORDEM_QUALIFICACAO: DimensaoUtm[] = ["utm_medium", "utm_content", "utm_campaign", "utm_term", "utm_source"];
@@ -903,20 +917,27 @@ async function preencherRelatorio(p: PedidoRelatorio, cfg: ConfigEmpresa) {
       ], larguraPrimeira: 0.18 }));
   }
 
-  const totalMeta = celulasMeta("Total", { ...meta.atual, nome: "Total" });
+  // colunas de números escolhidas para a empresa (Configurações → Empresas e relatórios)
+  const colunas = colunasValidas(cfg.colunas);
+  const { larguraPrimeira: LARGURA_NOME, letras: NOME_TABELA } = espacoDoNome(colunas);
+  const cabecalhoMeta = colunas.map((c) => COLUNAS_RELATORIO.find((x) => x.chave === c)!.rotulo);
+  const cabecalhoGoogle = colunas.map((c) => COLUNAS_RELATORIO.find((x) => x.chave === c)!.google);
+  const totalMeta = celulasMeta("Total", { ...meta.atual, nome: "Total" }, colunas);
   preencher("tabela:conjuntos", meta.conjuntos.length
-    ? (pg, c) => tabela(pg, c, [p.agrupar ? "Público" : "Conjunto de anúncios", ...CABECALHO_META.slice(1)],
-        linhasMeta(meta.conjuntos, "gasto", p.agrupar ? "publico" : null), { total: totalMeta, larguraPrimeira: LARGURA_NOME })
+    ? (pg, c) => tabela(pg, c, [p.agrupar ? "Público" : "Conjunto de anúncios", ...cabecalhoMeta],
+        linhasMeta(meta.conjuntos, "gasto", p.agrupar ? "publico" : null, colunas), { total: totalMeta, larguraPrimeira: LARGURA_NOME })
     : null);
   preencher("tabela:anuncios", meta.anuncios.length
-    ? (pg, c) => tabela(pg, c, ["Anúncio", ...CABECALHO_META.slice(1)],
-        linhasMeta(meta.anuncios, "resultados", p.agrupar ? "anuncio" : null), { total: totalMeta, larguraPrimeira: LARGURA_NOME })
+    ? (pg, c) => tabela(pg, c, ["Anúncio", ...cabecalhoMeta],
+        linhasMeta(meta.anuncios, "resultados", p.agrupar ? "anuncio" : null, colunas), { total: totalMeta, larguraPrimeira: LARGURA_NOME })
     : null);
   const campanhasG = (google?.campanhas ?? []).filter((x) => x.gasto > 0);
   preencher("tabela:google", campanhasG.length
-    ? (pg, c) => tabela(pg, c, ["Campanha", "Conversões", "Custo por conversão", "Valor gasto", "CTR"],
-        campanhasG.slice(0, LINHAS_POR_TABELA + 1).map((x) => [curto(x.nome, NOME_TABELA), inteiro(x.conversoes), dinheiro(x.cpa), dinheiro(x.gasto), pct(x.ctr)]),
-        { total: ["Total", inteiro(google!.atual.conversoes), dinheiro(google!.atual.cpa), dinheiro(google!.atual.gasto), pct(google!.atual.ctr)], larguraPrimeira: LARGURA_NOME })
+    ? (pg, c) => tabela(pg, c, ["Campanha", ...cabecalhoGoogle],
+        campanhasG.slice(0, LINHAS_POR_TABELA + 1).map((x) => [curto(x.nome, NOME_TABELA),
+          ...celulasNumeros(colunas, { resultados: x.conversoes, gasto: x.gasto, impressoes: x.impressoes, cliques: x.cliques })]),
+        { total: ["Total", ...celulasNumeros(colunas, { resultados: google!.atual.conversoes, gasto: google!.atual.gasto, impressoes: google!.atual.impressoes, cliques: google!.atual.cliques })],
+          larguraPrimeira: LARGURA_NOME })
     : null);
   // Qualificação: um slide para cada UTM escolhida (público, anúncio, campanha…); nenhuma = sem o slide
   // investido de cada UTM: gasto do anúncio/conjunto/campanha com o mesmo nome

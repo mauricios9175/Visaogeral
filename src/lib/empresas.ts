@@ -1,5 +1,6 @@
 import "server-only";
 import { db, EMPRESA_PADRAO } from "./db";
+import { colunasValidas, type ColunaRelatorio } from "./colunas-relatorio";
 import { apagar, linkTemporario, mover } from "./armazenamento";
 
 // Empresas (para quem você atende o cliente: agências parceiras e os seus clientes próprios), cada uma com o seu
@@ -39,6 +40,7 @@ export type ConfigEmpresa = {
   modeloId?: string;            // o modelo desta empresa no Google Drive (criado no primeiro relatório)
   modeloCores?: string;         // cores/fonte com que o modelo do Drive foi pintado (para repintar se mudarem)
   logo?: LogoEmpresa | null;    // logo da empresa (vai na capa e, se quiser, no canto de todos os slides)
+  colunas?: ColunaRelatorio[];  // números das tabelas de públicos/anúncios/campanhas (sem: o padrão)
 };
 
 export type LogoEmpresa = { caminho: string; largura: number; altura: number; onde: "capa" | "todos" };
@@ -131,6 +133,7 @@ export async function salvarEmpresa(nomeAtual: string, e: Partial<ConfigEmpresa>
     primaria: hex(e.primaria, atual.primaria), destaque: hex(e.destaque, atual.destaque),
     fonte: e.fonte && FONTES.includes(e.fonte) ? e.fonte : atual.fonte,
     logo: await logoNovo(nome, atual.logo ?? null, e.logo),
+    colunas: colunasValidas(e.colunas ?? atual.colunas),
     // layout novo = arquivo novo no Drive
     ...(layout === atual.layout && atual.modeloId ? { modeloId: atual.modeloId, modeloCores: atual.modeloCores } : {}),
   };
