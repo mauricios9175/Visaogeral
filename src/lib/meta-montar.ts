@@ -336,20 +336,44 @@ function rastreamento(f: ConfigFormulario): Record<string, string> {
 
 export async function criarFormulario(paginaId: string, token: string, f: ConfigFormulario, vars: Record<string, string>) {
   const tokenPagina = await tokenDaPagina(paginaId, token);
-  const perguntas = f.perguntas.map((p, i) => {
-    if (p.tipo !== "CUSTOM") return { type: p.tipo };
-    const opcoes = p.opcoes.map((o) => o.trim()).filter(Boolean);
-    return {
-      type: "CUSTOM", key: `pergunta_${i + 1}`, label: p.rotulo,
-      ...(opcoes.length && { options: opcoes.map((o, j) => ({ key: `opcao_${i + 1}_${j + 1}`, value: o })) }),
+  // As chaves seguem o padrão do Gerenciador de Anúncios (o próprio texto: "qual_seu_faturamento?", "de_10_a_50_mil"):
+  // é a chave que vai para a planilha/exportação e para o CRM, então "pergunta_4"/"opcao_4_1" não diziam nada.
+  const montarPerguntas = (chave: (texto: string) => string) => {
+    const usadas = new Set<string>();
+    const unica = (k: string, reserva: string) => {
+      const base = k || reserva;
+      let n = 2, r = base;
+      while (usadas.has(r)) r = `${base}_${n++}`;
+      usadas.add(r);
+      return r;
     };
-  });
+    return f.perguntas.map((p, i) => {
+      if (p.tipo !== "CUSTOM") return { type: p.tipo };
+      const opcoes = p.opcoes.map((o) => o.trim()).filter(Boolean);
+      const daPergunta = new Set<string>();
+      return {
+        type: "CUSTOM", key: unica(chave(p.rotulo), `pergunta_${i + 1}`), label: p.rotulo,
+        ...(opcoes.length && {
+          options: opcoes.map((o, j) => {
+            let k = chave(o) || `opcao_${j + 1}`, n = 2;
+            const b = k;
+            while (daPergunta.has(k)) k = `${b}_${n++}`;
+            daPergunta.add(k);
+            return { key: k, value: o };
+          }),
+        }),
+      };
+    });
+  };
+  const chaveMeta = (t: string) => t.trim().toLowerCase().replace(/\s+/g, "_").slice(0, 100);
+  // reserva, se o Meta recusar acento/pontuação na chave: só letras, números e _
+  const chaveSimples = (t: string) => chaveMeta(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9_]/g, "").replace(/_+/g, "_").replace(/^_|_$/g, "");
+  let perguntas = montarPerguntas(chaveMeta);
   const base = {
     name: aplicarNome(f.nome, vars),
     locale: f.idioma || "PT_BR",
     // parâmetros de rastreamento: vão junto com cada lead (o CRM lê como UTM)
     ...rastreamento(f),
-    questions: JSON.stringify(perguntas),
     ...(f.tituloPerguntas && { question_page_custom_headline: f.tituloPerguntas }),
     is_optimized_for_quality: f.tipo === "intencao" ? "true" : "false",
     ...(f.introTitulo && {
@@ -374,9 +398,21 @@ export async function criarFormulario(paginaId: string, token: string, f: Config
   const tentativas: string[] = [];
   for (const pol of politicas) {
     try {
-      const r = await postMeta(`${paginaId}/leadgen_forms`, tokenPagina, { ...base, ...pol.params });
+      const r = await postMeta(`${paginaId}/leadgen_forms`, tokenPagina, { ...base, questions: JSON.stringify(perguntas), ...pol.params });
       return { id: String(r.id) };
     } catch (e) {
+      // chave recusada (acento, "?"…): tenta de novo com a chave simples, ainda com o texto da resposta
+      if (/\bkey\b|chave/i.test(msgErro(e)) && JSON.stringify(perguntas) !== JSON.stringify(montarPerguntas(chaveSimples))) {
+        perguntas = montarPerguntas(chaveSimples);
+        try {
+          const r = await postMeta(`${paginaId}/leadgen_forms`, tokenPagina, { ...base, questions: JSON.stringify(perguntas), ...pol.params });
+          return { id: String(r.id) };
+        } catch (e2) {
+          if (!/privacy|legal_content|privacidade|conte[uú]do legal/i.test(msgErro(e2))) throw e2;
+          tentativas.push(`${pol.rotulo}: ${msgErro(e2)}`);
+          continue;
+        }
+      }
       if (!/privacy|legal_content|privacidade|conte[uú]do legal/i.test(msgErro(e))) throw e;
       tentativas.push(`${pol.rotulo}: ${msgErro(e)}`);
     }
