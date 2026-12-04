@@ -211,6 +211,7 @@ export default async function PaginaCliente({ params, searchParams }: PageProps<
         <Link href={`${base}/historico`} className="px-3.5 py-3 text-texto-2 hover:text-texto">Histórico e relatório</Link>
         <Link href={`${base}/diagnostico`} className="px-3.5 py-3 text-texto-2 hover:text-texto">Diagnóstico</Link>
         <Link href={`${base}/crm`} className="px-3.5 py-3 text-texto-2 hover:text-texto">{crm && !("erro" in crm) ? "Configurar CRM" : "Conectar CRM"}</Link>
+        <Link href={`${base}/formularios`} className="px-3.5 py-3 text-texto-2 hover:text-texto">Formulários</Link>
       </nav>
 
       <div className="flex justify-end">
@@ -803,7 +804,7 @@ function SecaoCrm({ crm, gasto, gastoAnterior, base, comGoogle, dimensao, qs, pe
             <Ordenavel><table className="w-full min-w-[1080px] text-sm">
               <thead className="text-left text-xs text-texto-3">
                 <tr>
-                  {["Negócio", "Criado", "Fonte", "UTM", "Funil · etapa", "Status", "Valor", "Orçamento / campos"].map((h) => (
+                  {["Negócio", "Criado", "Fonte", "UTM", "Funil · etapa", "Status", "Valor", "Orçamento / respostas"].map((h) => (
                     <th key={h} className="px-3 py-2 font-normal first:px-4">{h}</th>
                   ))}
                 </tr>
@@ -834,6 +835,7 @@ function SecaoCrm({ crm, gasto, gastoAnterior, base, comGoogle, dimensao, qs, pe
                     <td className="num px-3 py-2">{n.valor ? dinheiro(n.valor) : "—"}</td>
                     <td className="px-3 py-2 text-xs text-texto-2">
                       {n.destaques.map(([k, v]) => <div key={k}><span className="text-texto-3">{k}:</span> {v}</div>)}
+                      {n.respostas.map(([k, v]) => <div key={`r:${k}`} title="Resposta do formulário (traduzida de opcao_…)"><span className="text-texto-3">{k}:</span> {v}</div>)}
                     </td>
                   </tr>
                 ))}

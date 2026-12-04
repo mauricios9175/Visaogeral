@@ -1,4 +1,5 @@
 import "server-only";
+import { tradutorDoCliente } from "./respostas-formulario";
 import { db, type Cliente, type ContaAnuncio, type Metricas } from "./db";
 import { progressoDoMes, hojeISO, somarDias as somarDiasISO, type Periodo } from "./datas";
 import { dinheiro as dinheiroBR } from "./formato";
@@ -794,14 +795,18 @@ export async function detalheCrm(clienteId: string, atual: Periodo, anterior: Pe
     .filter((g) => g.leads || g.vendas)
     .sort((a, b) => Number(b.anuncio) - Number(a.anuncio) || b.leads - a.leads);
 
-  const lista = negocios
+  const doPeriodo = negocios
     .filter((n) => noPeriodo(n.criado_em, atual) || (n.ganho === true && noPeriodo(n.fechado_em, atual)))
     .sort((a, b) => b.criado_em.localeCompare(a.criado_em))
-    .slice(0, 100)
-    .map((n) => ({
+    .slice(0, 100);
+  // respostas de formulários antigos do painel ("opcao_4_1"): traduz pelo texto do formulário no Meta
+  const generica = (n: NegocioCrm) => Object.entries(n.campos ?? {}).some(([k, v]) => /\b(pergunta_\d+|opcao_\d+_\d+)\b/.test(`${k} ${v}`));
+  const traduz = doPeriodo.some(generica) ? await tradutorDoCliente(clienteId).catch(() => null) : null;
+  const lista = doPeriodo.map((n) => ({
       ...n,
       anuncio: ehFonteAnuncio(n.origem, cx.fontes_anuncio),
       destaques: Object.entries(n.campos ?? {}).filter(([k]) => CAMPO_VALOR.test(k)),
+      respostas: traduz && generica(n) ? traduz.respostas(n.campos, n.criado_em) : [],
     }));
 
   // campanhas (utm_campaign) com leads ou vendas no período, para o filtro da tabela de UTMs

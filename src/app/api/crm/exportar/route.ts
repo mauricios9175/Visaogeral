@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { buscarTudo } from "@/lib/consultas";
 import { campanhaRdComoUtm, completarUtms, type MapaUtm } from "@/lib/utm";
+import { tradutorDoCliente } from "@/lib/respostas-formulario";
 
 // Planilha (CSV) dos negócios do CRM de um cliente no período, com as UTMs.
 // Protegida pelo login do painel (proxy.ts). Separador ";" e vírgula decimal para abrir direto no Excel em português.
@@ -32,6 +33,11 @@ export async function GET(request: NextRequest) {
     const u = completarUtms(l as Record<string, string | null>, l.campos as Record<string, string> | null, mapa);
     return { ...l, utm_source: u.source, utm_medium: u.medium, utm_campaign: u.campaign, utm_content: u.content, utm_term: u.term };
   });
+  // respostas de formulários antigos do painel ("pergunta_4" = "opcao_4_1"): vão com o texto do formulário no Meta
+  if (linhas.some((l) => /\b(pergunta_\d+|opcao_\d+_\d+)\b/.test(JSON.stringify(l.campos ?? {})))) {
+    const traduz = await tradutorDoCliente(cliente).catch(() => null);
+    if (traduz) for (const l of linhas) l.campos = traduz.campos(l.campos as Record<string, string> | null, l.criado_em as string | null);
+  }
 
   const data = (iso: unknown) =>
     iso ? new Date(String(iso)).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "";
