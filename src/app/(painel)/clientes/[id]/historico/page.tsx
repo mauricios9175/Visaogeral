@@ -7,6 +7,7 @@ import { chavePasso, conferirMes, funilDoCliente, lerHistorico, mesDe, nomeMes, 
 import type { FunilCliente } from "@/lib/funil";
 import { configRelatorio, linkApresentacao, ORDEM_QUALIFICACAO, TITULO_QUALIFICACAO } from "@/lib/relatorio-slides";
 import { chaveEmpresa, LAYOUTS, listarEmpresas } from "@/lib/empresas";
+import { slideLigado } from "@/lib/slides-relatorio";
 import { EMPRESA_PADRAO } from "@/lib/db";
 import { DIMENSOES_UTM, detalheDosMeses, type DetalheMes, type NumerosPlataforma, type Situacao } from "@/lib/consultas";
 import { SituacaoLeads } from "@/components/situacao";
@@ -141,7 +142,7 @@ export default async function Historico({ params, searchParams }: PageProps<"/cl
                 <div className="flex flex-wrap gap-x-3 gap-y-1">
                   {ORDEM_QUALIFICACAO.map((d) => (
                     <label key={d} className="flex items-center gap-1.5" title={DIMENSOES_UTM.find((x) => x.chave === d)?.dica}>
-                      <input type="checkbox" name="qualificacao" value={d} defaultChecked={d === "utm_medium" || d === "utm_content"} />
+                      <input type="checkbox" name="qualificacao" value={d} defaultChecked={slideLigado(daEmpresa?.slides, "qualificacao") && (d === "utm_medium" || d === "utm_content")} />
                       {TITULO_QUALIFICACAO[d]} <span className="text-xs text-texto-3">({d})</span>
                     </label>
                   ))}
@@ -152,21 +153,21 @@ export default async function Historico({ params, searchParams }: PageProps<"/cl
                 Juntar públicos e anúncios de mesmo nome
               </label>
               <label className="flex items-center gap-2 self-center text-sm">
-                <input type="checkbox" name="vendas" defaultChecked />
+                <input type="checkbox" name="vendas" defaultChecked={slideLigado(daEmpresa?.slides, "vendas")} />
                 Slide de vendas realizadas <span className="text-xs text-texto-3">(número e valor, mês a mês)</span>
               </label>
               <label className="flex items-center gap-2 self-center text-sm">
-                <input type="checkbox" name="resumo_ia" defaultChecked />
+                <input type="checkbox" name="resumo_ia" defaultChecked={slideLigado(daEmpresa?.slides, "destaques")} />
                 Destaques escritos pela IA <span className="text-xs text-texto-3">(layouts Mensal e Simples)</span>
               </label>
               {temGoogle && (
                 <label className="flex items-center gap-2 self-center text-sm">
-                  <input type="checkbox" name="meta_google" defaultChecked />
+                  <input type="checkbox" name="meta_google" defaultChecked={slideLigado(daEmpresa?.slides, "metaGoogle")} />
                   Slide Meta × Google <span className="text-xs text-texto-3">(leads e vendas do CRM por plataforma)</span>
                 </label>
               )}
               <label className="flex items-center gap-2 self-center text-sm">
-                <input type="checkbox" name="motivos_perda" />
+                <input type="checkbox" name="motivos_perda" defaultChecked={slideLigado(daEmpresa?.slides, "motivosPerda")} />
                 Slide de motivos de perda <span className="text-xs text-texto-3">(do CRM)</span>
               </label>
               <BotaoEnviar className={botaoPrimario} aguardando="Gerando…" aviso="Leva uns 20 segundos.">Gerar relatório</BotaoEnviar>
@@ -175,7 +176,7 @@ export default async function Historico({ params, searchParams }: PageProps<"/cl
               Para um período que não é um mês, escolha “Outro período” e preencha as datas. Os gráficos mostram até 6 meses do
               histórico. Slides sem dados (ex.: Google, para quem não tem) saem do relatório. Modelo no Drive de {config.email}:{" "}
               {daEmpresa?.modeloId && <><a href={linkApresentacao(daEmpresa.modeloId)} target="_blank" rel="noreferrer" className="underline">editar o modelo de {daEmpresa.nome} ↗</a>. </>}
-              Layout, cores e fonte de cada empresa ficam em{" "}
+              Layout, cores, fonte, colunas e quais slides entram ficam em{" "}
               <Link href="/configuracoes/empresas" className="underline">Configurações → Empresas e relatórios</Link>.
               Qualificação por UTM e motivos de perda aparecem no layout Completo.
             </p>

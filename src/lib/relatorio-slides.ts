@@ -14,6 +14,7 @@ import { agruparPorNome, chaveDe, gastoPorNome, NIVEL_DA_UTM, nomeDoAnuncio, nom
 import type { NumerosFunil } from "./funil";
 import { hojeISO, somarDias, type Periodo } from "./datas";
 import { COLUNAS_RELATORIO, colunasValidas, type ColunaRelatorio } from "./colunas-relatorio";
+import { slideLigado, type SlideRelatorio } from "./slides-relatorio";
 import { configEmpresa, corDoModelo, guardarModeloEmpresa, LAYOUTS, linkDoLogo, temaDaEmpresa, type ConfigEmpresa, type LayoutRelatorio, type TemaRelatorio } from "./empresas";
 
 // Relatório do cliente no Google Slides: o painel copia o modelo da Propulsão (no Drive do usuário)
@@ -699,6 +700,8 @@ async function preencherRelatorio(p: PedidoRelatorio, cfg: ConfigEmpresa) {
   const ant = periodoAnterior(p.desde, p.ate);
   const anteriorP = periodo(ant.desde, ant.ate);
   const novo = cfg.layout !== "completo";
+  // slides ligados/desligados na empresa (Configurações → Empresas e relatórios)
+  const liga = (k: SlideRelatorio) => slideLigado(cfg.slides, k);
   const [meta, crm, google, { meses }, funil, acoes, destaques, porPlataforma] = await Promise.all([
     detalheCliente(p.clienteId, atual, anteriorP),
     detalheCrm(p.clienteId, atual, anteriorP).catch(() => null),
@@ -707,7 +710,7 @@ async function preencherRelatorio(p: PedidoRelatorio, cfg: ConfigEmpresa) {
     funilDoCliente(p.clienteId),
     acoesDoPeriodo(p.clienteId, p.desde, p.ate),
     // sem IA (ou se falhar): o slide fica com um texto para você escrever
-    novo && p.resumoIA !== false
+    novo && p.resumoIA !== false && liga("destaques")
       ? destaquesIA(p.clienteId, atual, anteriorP).catch((e) => `• (Não consegui escrever com a IA: ${e instanceof Error ? e.message.slice(0, 120) : e}. Escreva aqui os destaques do período.)`)
       : Promise.resolve("• Escreva aqui os destaques do período."),
     p.metaGoogle !== false ? funilPorPlataforma(p.clienteId, { desde: p.desde, ate: p.ate }).catch(() => null) : Promise.resolve(null),
@@ -812,7 +815,7 @@ async function preencherRelatorio(p: PedidoRelatorio, cfg: ConfigEmpresa) {
   trocar("{{cliente}}", cliente.nome);
   trocar("{{periodo}}", rotuloPer);
   trocar("{{investimento}}", dinheiro(gasto));
-  if (slideFunil && novo && !temCrm) {
+  if (slideFunil && ((novo && !temCrm) || !liga("funil"))) {
     reqs.push({ deleteObject: { objectId: slideFunil.objectId } });
   } else if (slideFunil) {
     // apaga as caixas do modelo (fica o título e as imagens, como o foguete) e desenha o funil do cliente
@@ -836,12 +839,24 @@ async function preencherRelatorio(p: PedidoRelatorio, cfg: ConfigEmpresa) {
   }
   trocar("{{acoes}}", [...acoes, "Próximos passos: "].join("\n"));
   trocar("{{analise}}", destaques);
+  // slides de texto desligados na empresa (destaques e ações não têm marcador de tabela/gráfico)
+  for (const [k, marca] of [["destaques", "{{analise}}"], ["acoes", "{{acoes}}"]] as const) {
+    if (liga(k)) continue;
+    for (const sl of apresentacao.slides) {
+      if (sl !== slideFunil && (sl.pageElements ?? []).some((el) => textoDe(el).includes(marca))) reqs.push({ deleteObject: { objectId: sl.objectId } });
+    }
+  }
 
   /** Troca o marcador pelo conteúdo; sem conteúdo, apaga o slide inteiro. */
+  const DESLIGA: Record<string, SlideRelatorio> = {
+    "tabela:resumo": "resumo", "grafico:investimento": "investimento", "grafico:resultados": "resultados", "grafico:custo": "custo",
+    "grafico:oportunidades": "oportunidades", "grafico:taxas": "taxas", "tabela:conjuntos": "conjuntos", "tabela:anuncios": "anuncios",
+    "tabela:google": "google",
+  };
   const preencher = (chave: string, gerar: ((pagina: string, c: Caixa) => Req[]) | null) => {
     const m = marcadores.get(chave);
     if (!m) return;
-    if (!gerar) {
+    if (!gerar || (DESLIGA[chave] && !liga(DESLIGA[chave]))) {
       reqs.push({ deleteObject: { objectId: m.slide } });
       return;
     }
@@ -1026,7 +1041,7 @@ async function preencherRelatorio(p: PedidoRelatorio, cfg: ConfigEmpresa) {
     reqs.push({ deleteObject: { objectId: elemento } });
     reqs.push(...gerar(slide, m.caixa));
   };
-  const querVendas = (p.vendas ?? true) && temCrm;
+  const querVendas = (p.vendas ?? liga("vendas")) && temCrm;
   const mv = marcadores.get("grafico:vendas");
   if (mv) {
     // a cópia (valor) é feita antes de preencher o original, que apaga o marcador

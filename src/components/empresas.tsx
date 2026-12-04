@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { ConfigEmpresa, LayoutRelatorio, LogoEmpresa } from "@/lib/empresas";
 import { enviarImagem } from "./enviar-midia";
 import { COLUNAS_PADRAO, COLUNAS_RELATORIO, colunasValidas, type ColunaRelatorio } from "@/lib/colunas-relatorio";
+import { SLIDES_RELATORIO, slideLigado, slidesValidos, type SlideRelatorio } from "@/lib/slides-relatorio";
 
 type Empresa = ConfigEmpresa & { clientes: number; ativos: number; logoUrl?: string | null };
 type Layout = { chave: string; nome: string; descricao: string };
@@ -33,7 +34,8 @@ function Previa({ e, logo }: { e: Pick<ConfigEmpresa, "primaria" | "destaque" | 
 }
 
 function CartaoEmpresa({ e, layouts, fontes, aoSalvar }: { e: Empresa; layouts: Layout[]; fontes: string[]; aoSalvar: (lista: Empresa[]) => void }) {
-  const [f, setF] = useState(() => ({ ...e, colunas: colunasValidas(e.colunas) }));
+  const [f, setF] = useState(() => ({ ...e, colunas: colunasValidas(e.colunas), slides: slidesValidos(e.slides) }));
+  const alternarSlide = (c: SlideRelatorio) => setF((x) => ({ ...x, slides: slidesValidos({ ...x.slides, [c]: !slideLigado(x.slides, c) }) }));
   const alternarColuna = (c: ColunaRelatorio) => setF((x) => {
     const tem = x.colunas.includes(c);
     if (tem && x.colunas.length === 1) return x; // pelo menos uma
@@ -71,8 +73,8 @@ function CartaoEmpresa({ e, layouts, fontes, aoSalvar }: { e: Empresa; layouts: 
       setEnviando(false);
     }
   }
-  const mudou = JSON.stringify([f.nome, f.layout, f.relatorioMensal, f.primaria, f.destaque, f.fonte, f.colunas])
-    !== JSON.stringify([e.nome, e.layout, e.relatorioMensal, e.primaria, e.destaque, e.fonte, colunasValidas(e.colunas)]);
+  const mudou = JSON.stringify([f.nome, f.layout, f.relatorioMensal, f.primaria, f.destaque, f.fonte, f.colunas, f.slides])
+    !== JSON.stringify([e.nome, e.layout, e.relatorioMensal, e.primaria, e.destaque, e.fonte, colunasValidas(e.colunas), slidesValidos(e.slides)]);
 
   async function salvar() {
     if (f.nome.trim() !== e.nome && e.clientes > 0 && !confirm(`Renomear “${e.nome}” para “${f.nome.trim()}” em ${e.clientes} cliente(s)?`)) return;
@@ -145,6 +147,26 @@ function CartaoEmpresa({ e, layouts, fontes, aoSalvar }: { e: Empresa; layouts: 
               <button type="button" onClick={() => setF({ ...f, colunas: [...COLUNAS_PADRAO] })} className="px-1 text-xs text-destaque underline">voltar ao padrão</button>
             )}
           </div>
+        </div>
+        <div className="space-y-1.5 md:col-span-2">
+          <span className="text-xs text-texto-3">
+            Slides do relatório <span className="text-texto-3">(desligado = sai do relatório; slides sem dados já saem sozinhos)</span>
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {SLIDES_RELATORIO.filter((s) => (s.layouts as readonly string[]).includes(f.layout)).map((s) => {
+              const on = slideLigado(f.slides, s.chave);
+              return (
+                <button key={s.chave} type="button" aria-pressed={on} onClick={() => alternarSlide(s.chave)}
+                  className={`rounded-full border px-3 py-1 text-xs ${on ? "border-destaque bg-destaque-bg font-semibold text-texto" : "border-borda text-texto-3 line-through hover:text-texto"}`}>
+                  {on ? "✓ " : ""}{s.rotulo}
+                </button>
+              );
+            })}
+            {Object.keys(f.slides).length > 0 && (
+              <button type="button" onClick={() => setF({ ...f, slides: {} })} className="px-1 text-xs text-destaque underline">voltar ao padrão</button>
+            )}
+          </div>
+          <span className="block text-xs text-texto-3">Capa e “Obrigado” ficam sempre. Vendas, destaques da IA, Meta × Google, motivos de perda e qualificação vêm assim marcados na hora de gerar, e dá para mudar só naquele relatório.</span>
         </div>
       </div>
 

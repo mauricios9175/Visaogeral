@@ -1,6 +1,7 @@
 import "server-only";
 import { db, EMPRESA_PADRAO } from "./db";
 import { colunasValidas, type ColunaRelatorio } from "./colunas-relatorio";
+import { slidesValidos, type EscolhaSlides } from "./slides-relatorio";
 import { apagar, linkTemporario, mover } from "./armazenamento";
 
 // Empresas (para quem você atende o cliente: agências parceiras e os seus clientes próprios), cada uma com o seu
@@ -41,6 +42,7 @@ export type ConfigEmpresa = {
   modeloCores?: string;         // cores/fonte com que o modelo do Drive foi pintado (para repintar se mudarem)
   logo?: LogoEmpresa | null;    // logo da empresa (vai na capa e, se quiser, no canto de todos os slides)
   colunas?: ColunaRelatorio[];  // números das tabelas de públicos/anúncios/campanhas (sem: o padrão)
+  slides?: EscolhaSlides;       // slides ligados/desligados (só o que difere do padrão)
 };
 
 export type LogoEmpresa = { caminho: string; largura: number; altura: number; onde: "capa" | "todos" };
@@ -134,6 +136,7 @@ export async function salvarEmpresa(nomeAtual: string, e: Partial<ConfigEmpresa>
     fonte: e.fonte && FONTES.includes(e.fonte) ? e.fonte : atual.fonte,
     logo: await logoNovo(nome, atual.logo ?? null, e.logo),
     colunas: colunasValidas(e.colunas ?? atual.colunas),
+    slides: slidesValidos(e.slides ?? atual.slides),
     // layout novo = arquivo novo no Drive
     ...(layout === atual.layout && atual.modeloId ? { modeloId: atual.modeloId, modeloCores: atual.modeloCores } : {}),
   };
