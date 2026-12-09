@@ -239,7 +239,9 @@ async function completarUtmsPeloContato(c: ConexaoCrm, negocios: NegocioNormaliz
         if (!cache.has(n.contatoId!)) cache.set(n.contatoId!, await atribuicaoDoContato(c.token, n.contatoId!));
         const contato = cache.get(n.contatoId!) ?? null;
         n.atribuicao = { primeiro: contato?.primeiro ?? null, ultimo: contato?.ultimo ?? null, v: 2 };
-        n.utms = n.utms ?? utmsDe(contato?.primeiro) ?? utmsDe(contato?.ultimo);
+        // o ÚLTIMO acesso do contato: o primeiro pode ser um anúncio de anos atrás (o contato voltou por outro
+        // anúncio e virou uma oportunidade nova), e aparecia na qualificação um anúncio que não existe mais
+        n.utms = n.utms ?? utmsDoContato(n.atribuicao);
         // campos do contato entram junto com os da oportunidade (os da oportunidade têm prioridade)
         const doContato = camposDaOportunidade({ customFields: contato?.campos ?? [] }, nomesContato);
         if (doContato) n.campos = { ...doContato, ...(n.campos ?? {}) };
@@ -343,4 +345,50 @@ export async function sincronizarCrms(dias: number) {
     }
   }
   return { negocios, erros };
+}
+
+/** UTMs de uma atribuição lida do contato: o último acesso (o mais perto da oportunidade); sem ele, o primeiro. */
+export function utmsDoContato(a: { primeiro?: Atribuicao | null; ultimo?: Atribuicao | null } | null | undefined): Utms | null {
+  return utmsDe(a?.ultimo) ?? utmsDe(a?.primeiro);
+}
+
+/**
+ * Uma vez: refaz as UTMs dos negócios do Ávora que vieram do contato (estavam no primeiro acesso, agora no último).
+ * Usa a atribuição já guardada no banco (não chama o Ávora). Para no tempo dado e continua na próxima vez.
+ */
+export async function recalcularToqueContatoUmaVez(orcamentoMs = 60_000) {
+  const marca = "migracao:hl_ultimo_toque";
+  const banco = db();
+  const { data: feito } = await banco.from("configuracoes").select("chave").eq("chave", marca).maybeSingle();
+  if (feito) return;
+  const inicio = Date.now();
+  type Linha = { id: string; cliente_id: string; atribuicao: { primeiro?: Atribuicao | null; ultimo?: Atribuicao | null } | null } & Record<`utm_${keyof Utms}`, string | null>;
+  const linhas: Linha[] = [];
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await banco.from("crm_negocios")
+      .select("id, cliente_id, atribuicao, utm_source, utm_medium, utm_campaign, utm_content, utm_term")
+      .like("id", "highlevel:%").eq("atribuicao->>v", "2").order("id").range(de, de + 999);
+    if (error) return; // sem o SQL 0011: nada a fazer
+    linhas.push(...((data ?? []) as Linha[]));
+    if (!data || data.length < 1000) break;
+  }
+  const mudar = linhas.map((l) => {
+    const u = utmsDoContato(l.atribuicao);
+    const novo = { utm_source: u?.source ?? null, utm_medium: u?.medium ?? null, utm_campaign: u?.campaign ?? null, utm_content: u?.content ?? null, utm_term: u?.term ?? null };
+    const igual = (Object.keys(novo) as (keyof typeof novo)[]).every((k) => (l[k] ?? null) === novo[k]);
+    return igual ? null : { id: l.id, cliente: l.cliente_id, novo };
+  }).filter((x) => x !== null);
+  const clientes = new Set<string>();
+  let completo = true;
+  async function trabalhador() {
+    for (let x = mudar.shift(); x; x = mudar.shift()) {
+      if (Date.now() - inicio > orcamentoMs) { completo = false; return; }
+      const { error } = await banco.from("crm_negocios").update(x.novo).eq("id", x.id);
+      if (error) { completo = false; continue; }
+      clientes.add(x.cliente);
+    }
+  }
+  await Promise.all(Array.from({ length: 8 }, trabalhador));
+  if (completo) await banco.from("configuracoes").upsert({ chave: marca, valor: { em: new Date().toISOString(), negocios: linhas.length }, atualizado_em: new Date().toISOString() });
+  return [...clientes];
 }

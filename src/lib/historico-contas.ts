@@ -5,6 +5,7 @@ import { sincronizarContaPorId } from "./sync";
 import { sincronizarContaGooglePorId } from "./sync-google";
 import { gravarHistorico, trazerCrmDoPeriodo } from "./historico";
 import type { CursorHL } from "./crm/highlevel";
+import { recalcularToqueContatoUmaVez } from "./crm/sync";
 
 // Conta nova vinculada a um cliente (Meta, Google) ou CRM recém-conectado: o painel puxa sozinho os últimos meses,
 // aos poucos, para o cliente já abrir com histórico. Quando tudo de um cliente termina, grava o histórico mensal
@@ -34,6 +35,9 @@ export async function enfileirarHistorico(plataforma: Plataforma, conta: string)
 export async function processarFilaHistorico(orcamentoMs = 230_000) {
   const inicio = Date.now();
   await recalcularRdUmaVez().catch(() => null);
+  // Ávora: UTMs pelo último acesso do contato; o histórico mensal desses clientes é refeito (12 meses)
+  const refazer = await recalcularToqueContatoUmaVez().catch(() => null);
+  if (refazer?.length) await enfileirarMensal12(refazer).catch(() => null);
   const { data } = await db().from("configuracoes").select("chave, valor").like("chave", "historico_fila:%");
   const fila = ((data ?? []) as { chave: string; valor: Pendente }[]).sort((x, y) => x.valor.criadoEm.localeCompare(y.valor.criadoEm));
   const hoje = hojeISO();
@@ -122,6 +126,17 @@ async function talvezGravarMensal(plataforma: Plataforma, id: string, desde: str
  * Uma vez só: a Campanha do RD (o público) passou a contar como UTM e fonte de anúncio. Põe na fila o histórico
  * mensal dos últimos 12 meses de cada cliente com RD, para os meses já gravados serem recalculados com a regra nova.
  */
+async function enfileirarMensal12(clientes: string[]) {
+  const [a, m] = hojeISO().split("-").map(Number);
+  const t = m - 1 - 12;
+  const desde = `${a + Math.floor(t / 12)}-${String(((t % 12) + 12) % 12 + 1).padStart(2, "0")}-01`;
+  const agora = new Date().toISOString();
+  for (const c of clientes) {
+    const valor: Pendente = { desde, proximo: desde, criadoEm: agora };
+    await db().from("configuracoes").upsert({ chave: chave("mensal", c), valor, atualizado_em: agora });
+  }
+}
+
 async function recalcularRdUmaVez() {
   const marca = "migracao:rd_campanha";
   const { data: feito } = await db().from("configuracoes").select("chave").eq("chave", marca).maybeSingle();
