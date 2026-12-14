@@ -63,7 +63,7 @@ export function EditorFunil({ clienteId, funis, inicial }: { clienteId: string; 
               </label>
             ))}
           </div>
-          <p className="text-xs text-texto-3">Leads e vendas de funis desmarcados (pós-venda, reativação, listas…) ficam fora do relatório.</p>
+          <p className="text-xs text-texto-3">Leads e vendas de funis desmarcados (outra empresa no mesmo CRM, pós-venda, reativação, listas…) ficam fora de <b>todos</b> os números do CRM deste cliente: tela, visão geral, UTMs, histórico e relatório.</p>
         </fieldset>
       )}
 
@@ -117,8 +117,8 @@ export function EditorFunil({ clienteId, funis, inicial }: { clienteId: string; 
       <p className="text-xs text-texto-3">
         Um lead conta num passo se está numa das etapas marcadas <b>ou já avançou</b> para as etapas de um passo seguinte
         (quem está em “Proposta enviada” também conta como interessado). Negócios ganhos contam em todos os passos. Etapas
-        não marcadas em nenhum passo (ex.: primeiro contato, manutenção) ficam fora do funil. Depois de salvar, clique em
-        “Buscar e gravar” no histórico para recalcular os meses.
+        não marcadas em nenhum passo (ex.: primeiro contato, manutenção) ficam fora do funil. Depois de salvar, o histórico
+        dos últimos 12 meses é recalculado sozinho (na próxima hora).
       </p>
       <BotaoEnviar className="rounded-lg bg-destaque px-3 py-1.5 text-sm font-medium text-white">Salvar funil</BotaoEnviar>
     </form>

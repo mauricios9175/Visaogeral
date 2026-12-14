@@ -1,7 +1,7 @@
 "use server";
 
 import { after } from "next/server";
-import { enfileirarHistorico } from "@/lib/historico-contas";
+import { enfileirarHistorico, enfileirarMensal12 } from "@/lib/historico-contas";
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -290,8 +290,10 @@ export async function salvarFunilCliente(form: FormData) {
   const vazio = funil.passos.find((p) => !p.etapas.length);
   if (vazio) avisoCrm(clienteId, `Marque pelo menos uma etapa do CRM no passo “${vazio.nome}”.`);
   const { error } = await db().from("crm_conexoes").update({ funil }).eq("cliente_id", clienteId);
+  // os meses do histórico (base do relatório) são refeitos sozinhos, aos poucos (12 meses)
+  if (!error) await enfileirarMensal12([clienteId]).catch(() => null);
   revalidatePath("/", "layout");
   avisoCrm(clienteId, error
     ? `Erro: ${error.message} (rodou o SQL 0018?)`
-    : `Funil salvo: ${[funil.leads, ...funil.passos.map((p) => p.nome), funil.vendas].join(" → ")}. No histórico, clique em “Buscar e gravar” para recalcular os meses.`);
+    : `Funil salvo: ${[funil.leads, ...funil.passos.map((p) => p.nome), funil.vendas].join(" → ")}. Os números da tela já mudaram; o histórico dos últimos 12 meses é recalculado sozinho na próxima hora.`);
 }

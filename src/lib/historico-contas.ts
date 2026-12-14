@@ -126,7 +126,7 @@ async function talvezGravarMensal(plataforma: Plataforma, id: string, desde: str
  * Uma vez só: a Campanha do RD (o público) passou a contar como UTM e fonte de anúncio. Põe na fila o histórico
  * mensal dos últimos 12 meses de cada cliente com RD, para os meses já gravados serem recalculados com a regra nova.
  */
-async function enfileirarMensal12(clientes: string[]) {
+export async function enfileirarMensal12(clientes: string[]) {
   const [a, m] = hojeISO().split("-").map(Number);
   const t = m - 1 - 12;
   const desde = `${a + Math.floor(t / 12)}-${String(((t % 12) + 12) % 12 + 1).padStart(2, "0")}-01`;

@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   const { data: c } = await banco.from("clientes").select("nome").eq("id", cliente).maybeSingle();
   // margem de um dia por causa do fuso; o filtro exato é feito abaixo, no horário de Brasília
   const inicio = `${de}T00:00:00-03:00`, fim = `${ate}T23:59:59-03:00`;
-  const colunas = "id, nome, criado_em, fechado_em, ganho, valor, pipeline_nome, etapa_nome, origem, campanha, responsavel, campos";
+  const colunas = "id, pipeline_id, nome, criado_em, fechado_em, ganho, valor, pipeline_nome, etapa_nome, origem, campanha, responsavel, campos";
   const buscar = (cols: string) => buscarTudo<Record<string, unknown>>((a, b) =>
     banco.from("crm_negocios").select(cols).eq("cliente_id", cliente)
       .or(`and(criado_em.gte.${inicio},criado_em.lte.${fim}),and(fechado_em.gte.${inicio},fechado_em.lte.${fim})`)
@@ -25,9 +25,11 @@ export async function GET(request: NextRequest) {
   );
   const brutas = await buscar(`${colunas}, utm_source, utm_medium, utm_campaign, utm_content, utm_term`).catch(() => buscar(colunas));
   // UTMs também dos campos personalizados ("Campanha", "Criativo"…), conforme o mapa do cliente
-  const { data: cx } = await banco.from("crm_conexoes").select("mapa_utm").eq("cliente_id", cliente).maybeSingle();
+  const { data: cx } = await banco.from("crm_conexoes").select("*").eq("cliente_id", cliente).maybeSingle();
   const mapa = (cx?.mapa_utm ?? null) as MapaUtm | null;
-  const linhas: Record<string, unknown>[] = brutas.map((bruta) => {
+  // só os funis escolhidos para o cliente (CRM com duas empresas separadas por funil)
+  const funis = ((cx?.funil as { funis?: string[] } | null)?.funis ?? []);
+  const linhas: Record<string, unknown>[] = brutas.filter((b) => !funis.length || funis.includes(String(b.pipeline_id ?? ""))).map((bruta) => {
     // RD: a Campanha do negócio (o público) vira Mídia/Origem/Fonte quando não há UTM
     const l = campanhaRdComoUtm(bruta as Record<string, string | null>) as Record<string, unknown>;
     const u = completarUtms(l as Record<string, string | null>, l.campos as Record<string, string> | null, mapa);

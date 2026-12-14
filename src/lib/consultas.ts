@@ -596,6 +596,15 @@ export const noPeriodo = (iso: string | null, p: { desde: string; ate: string })
  * Vendas e faturamento: negócios GANHOS com data de fechamento no período.
  */
 /** O negócio entra no funil do relatório? (fonte de anúncio, se configurado, e um dos funis escolhidos) */
+/**
+ * Funis do CRM escolhidos para o cliente (Configurar CRM → funil do relatório). Vale para TODOS os números do CRM
+ * do cliente, não só para o funil do relatório: um CRM com duas empresas separadas por funil não soma as duas.
+ */
+export function noFunilEscolhido(n: Pick<NegocioCrm, "pipeline_id">, cx: ConexaoResumo) {
+  const funis = cx.funil?.funis ?? [];
+  return !funis.length || (!!n.pipeline_id && funis.includes(n.pipeline_id));
+}
+
 export function entraNoFunil(n: NegocioCrm, f: FunilCliente, cx: ConexaoResumo) {
   if (f.soAnuncio && !ehFonteAnuncio(n.origem, cx.fontes_anuncio)) return false;
   return !f.funis.length || (!!n.pipeline_id && f.funis.includes(n.pipeline_id));
@@ -611,8 +620,9 @@ export function numerosCrm(negocios: NegocioCrm[], cx: ConexaoResumo, p: { desde
     n.ganho === true ||
     ((!cx.pipeline_proposta_id || n.pipeline_id === cx.pipeline_proposta_id) &&
       (n.etapa_ordem ?? -1) >= (cx.etapa_proposta_ordem ?? Infinity));
-  const criados = negocios.filter((n) => noPeriodo(n.criado_em, p));
-  const ganhos = negocios.filter((n) => n.ganho === true && noPeriodo(n.fechado_em, p));
+  const doCliente = negocios.filter((n) => noFunilEscolhido(n, cx));
+  const criados = doCliente.filter((n) => noPeriodo(n.criado_em, p));
+  const ganhos = doCliente.filter((n) => n.ganho === true && noPeriodo(n.fechado_em, p));
   const semEtapa = cx.etapa_qualificado_ordem == null;
   const f = funilDaConexao(cx);
   const doFunil = (ns: NegocioCrm[]) => ns.filter((n) => entraNoFunil(n, f, cx));
@@ -661,7 +671,9 @@ const COLUNAS_CONEXAO = "cliente_id, pipeline_id, etapa_qualificado_ordem, fonte
 
 /** Números do CRM por cliente para a visão geral (só clientes com CRM conectado). */
 export async function resumoCrm(atual: Periodo, anterior: Periodo) {
-  const { data: conexoes } = await db().from("crm_conexoes").select(COLUNAS_CONEXAO);  // a visão geral não usa UTMs
+  // a visão geral não usa UTMs; o funil (SQL 0018) traz os funis escolhidos do cliente
+  const comFunil = await db().from("crm_conexoes").select(`${COLUNAS_CONEXAO}, funil`);
+  const { data: conexoes } = comFunil.error ? await db().from("crm_conexoes").select(COLUNAS_CONEXAO) : comFunil;
   const lista = (conexoes ?? []) as ConexaoResumo[];
   const negocios = await negociosDe(lista.map((c) => c.cliente_id), anterior.desde);
   return new Map(lista.map((cx) => {
@@ -780,7 +792,7 @@ export async function detalheCrm(clienteId: string, atual: Periodo, anterior: Pe
   const cx = await conexaoResumo(clienteId);
   if (!cx) return null;
   // UTMs: atribuição do CRM + campos personalizados ("Campanha", "Criativo", "Público"…), conforme o mapa do cliente
-  const negocios = (await negociosDe([clienteId], anterior.desde)).map((n) => {
+  const negocios = (await negociosDe([clienteId], anterior.desde)).filter((n) => noFunilEscolhido(n, cx)).map((n) => {
     const u = completarUtms(n, n.campos, cx.mapa_utm);
     return { ...n, utm_source: u.source, utm_medium: u.medium, utm_campaign: u.campaign, utm_content: u.content, utm_term: u.term };
   });
@@ -940,6 +952,7 @@ export async function leadsDaUtm(clienteId: string, p: { desde: string; ate: str
   const etapaDe = (n: NegocioCrm) => n.etapa_id ?? n.etapa_nome ?? "(sem etapa)";
   const f = funilDaConexao(cx);
   const ns = (await negociosDe([clienteId], p.desde))
+    .filter((n) => noFunilEscolhido(n, cx))
     .map((n) => {
       const u = completarUtms(n, n.campos, cx.mapa_utm);
       return { ...n, utm_source: u.source, utm_medium: u.medium, utm_campaign: u.campaign, utm_content: u.content, utm_term: u.term };
