@@ -34,6 +34,7 @@ import { ReunioesDoCliente } from "@/components/agenda";
 import { listarTarefas } from "@/lib/tarefas";
 import { hojeISO } from "@/lib/datas";
 import { chaveDe, gastoPorNome, NIVEL_DA_UTM } from "@/lib/agrupar";
+import { AbrirLeadsUtm } from "@/components/leads-utm";
 import { FiltroUtm } from "@/components/filtro-utm";
 
 
@@ -875,6 +876,8 @@ function TabelaUtm({ crm, dimensao, base, qs, periodo, gastos, filtro }: {
   ].join("");
   const investido = (nome: string) => (nivel && nome !== "(sem UTM)" ? gastos[nivel].get(chaveDe(nome)) ?? null : null);
   const csv = `/api/crm/exportar?cliente=${crm.conexao.cliente_id}&de=${periodo.desde}&ate=${periodo.ate}`;
+  // clique no nome da linha: os leads dela (mesmo período e filtros da tabela)
+  const consultaLeads = `cliente=${crm.conexao.cliente_id}&de=${periodo.desde}&ate=${periodo.ate}&dim=${dimensao}${qsFiltro.replace("&rodando=1", "")}`;
   return (
     <div id="utm" className="rounded-2xl border border-borda bg-superficie">
       <div className="flex flex-wrap items-center gap-1 border-b border-borda p-2 text-sm">
@@ -924,7 +927,9 @@ function TabelaUtm({ crm, dimensao, base, qs, periodo, gastos, filtro }: {
             <tbody className="num">
               {linhas.map((l) => (
                 <tr key={l.nome} className="border-t border-borda">
-                  <td className={`max-w-96 truncate px-4 py-2 ${l.nome === "(sem UTM)" ? "text-texto-3" : ""}`} title={l.nome}>{l.nome}</td>
+                  <td className={`max-w-96 truncate px-4 py-2 ${l.nome === "(sem UTM)" ? "text-texto-3" : ""}`}>
+                    <AbrirLeadsUtm nome={l.nome} consulta={`${consultaLeads}&nome=${encodeURIComponent(l.nome)}`} />
+                  </td>
                   <td className="px-3 py-2 text-right" data-valor={l.leads}>{inteiro(l.leads)}<SituacaoLeads s={l.situacao.leads} /></td>
                   <td className="px-3 py-2 text-right" data-valor={l.qualificados ?? undefined}>
                     {l.qualificados == null ? "—" : inteiro(l.qualificados)}<SituacaoLeads s={l.situacao.qualificados} />

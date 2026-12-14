@@ -113,7 +113,7 @@ export function ajustarColunas(tabela: HTMLTableElement): () => void {
   // duplo clique num texto cortado (…): mostra o texto inteiro numa caixinha, com botão de copiar
   const verInteiro = (e: MouseEvent) => {
     const td = (e.target as HTMLElement).closest("td");
-    if (!td || !tabela.contains(td)) return;
+    if (!td || !tabela.contains(td) || td.querySelector("[data-abre-leads]")) return; // essa célula abre a janela dos leads
     const cortado = [td, ...Array.from(td.querySelectorAll<HTMLElement>("*"))].find((el) => el.scrollWidth > el.clientWidth + 1);
     if (!cortado) return;
     e.preventDefault();

@@ -924,3 +924,56 @@ export async function camposDoClienteCrm(clienteId: string) {
   }
   return [...mapa.entries()].map(([nome, x]) => ({ nome, ...x })).sort((a, b) => b.total - a.total);
 }
+
+/**
+ * Leads de uma linha da tabela "Origem por UTM" (clique na linha): os negócios criados no período com aquele valor de
+ * UTM e os ganhos no período, com as mesmas regras e filtros da tabela. Para conferir de onde veio cada um:
+ * a fonte no CRM, as cinco UTMs e, no Ávora, o primeiro e o último acesso do contato.
+ */
+export async function leadsDaUtm(clienteId: string, p: { desde: string; ate: string }, dimensao: DimensaoUtm, nome: string,
+  opcoes: { campanhas?: string[]; funis?: string[] } = {}) {
+  const cx = await conexaoResumo(clienteId);
+  if (!cx) return null;
+  const escolhidas = new Set((opcoes.campanhas ?? []).map((c) => c.trim()).filter(Boolean));
+  const funis = new Set((opcoes.funis ?? []).filter(Boolean));
+  const funilDe = (n: NegocioCrm) => n.pipeline_id ?? "(sem funil)";
+  const etapaDe = (n: NegocioCrm) => n.etapa_id ?? n.etapa_nome ?? "(sem etapa)";
+  const f = funilDaConexao(cx);
+  const ns = (await negociosDe([clienteId], p.desde))
+    .map((n) => {
+      const u = completarUtms(n, n.campos, cx.mapa_utm);
+      return { ...n, utm_source: u.source, utm_medium: u.medium, utm_campaign: u.campaign, utm_content: u.content, utm_term: u.term };
+    })
+    .filter((n) => !escolhidas.size || escolhidas.has(n.utm_campaign?.trim() ?? ""))
+    .filter((n) => !funis.size || funis.has(funilDe(n)) || funis.has(`${funilDe(n)}::${etapaDe(n)}`))
+    .filter((n) => (n[dimensao]?.trim() || "(sem UTM)") === nome)
+    .filter((n) => noPeriodo(n.criado_em, p) || (n.ganho === true && noPeriodo(n.fechado_em, p)))
+    .sort((a, b) => b.criado_em.localeCompare(a.criado_em))
+    .slice(0, 300);
+  // Ávora: primeiro e último acesso guardados (para ver se a UTM veio de um anúncio antigo)
+  const atrib = new Map<string, { primeiro?: Record<string, unknown> | null; ultimo?: Record<string, unknown> | null }>();
+  for (let i = 0; i < ns.length; i += 100) {
+    const { data } = await db().from("crm_negocios").select("id, atribuicao").in("id", ns.slice(i, i + 100).map((n) => n.id));
+    for (const r of (data ?? []) as { id: string; atribuicao: { primeiro?: Record<string, unknown> | null; ultimo?: Record<string, unknown> | null } | null }[]) {
+      if (r.atribuicao) atrib.set(r.id, r.atribuicao);
+    }
+  }
+  const resumoAcesso = (a: Record<string, unknown> | null | undefined) => {
+    if (!a) return null;
+    const t = (k: string) => (typeof a[k] === "string" && (a[k] as string).trim() ? (a[k] as string).trim() : null);
+    const partes = [t("utmSource") ?? t("utm_source") ?? t("sessionSource"), t("utmCampaign") ?? t("utm_campaign") ?? t("campaign"),
+      t("utmContent") ?? t("utm_content")].filter(Boolean);
+    const quando = t("createdAt") ?? t("date") ?? t("timestamp");
+    return partes.length ? `${partes.join(" · ")}${quando ? ` (${quando.slice(0, 10).split("-").reverse().join("/")})` : ""}` : null;
+  };
+  const qualificado = (n: NegocioCrm) => n.ganho === true || (cx.etapa_qualificado_ordem != null && (!cx.pipeline_id || n.pipeline_id === cx.pipeline_id) && (n.etapa_ordem ?? -1) >= cx.etapa_qualificado_ordem);
+  return ns.map((n) => ({
+    id: n.id, nome: n.nome, criado_em: n.criado_em, fechado_em: n.fechado_em, ganho: n.ganho, valor: Number(n.valor) || 0,
+    funil: n.pipeline_nome, etapa: n.etapa_nome, origem: n.origem, anuncio: ehFonteAnuncio(n.origem, cx.fontes_anuncio),
+    noFunil: entraNoFunil(n, f, cx), criadoNoPeriodo: noPeriodo(n.criado_em, p),
+    qualificado: cx.etapa_qualificado_ordem == null ? null : qualificado(n),
+    utms: DIMENSOES_UTM.map((d) => [d.rotulo, n[d.chave] ?? null] as const).filter(([, v]) => v),
+    primeiroAcesso: resumoAcesso(atrib.get(n.id)?.primeiro), ultimoAcesso: resumoAcesso(atrib.get(n.id)?.ultimo),
+  }));
+}
+export type LeadDaUtm = NonNullable<Awaited<ReturnType<typeof leadsDaUtm>>>[number];
