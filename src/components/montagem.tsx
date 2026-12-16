@@ -5,7 +5,7 @@ import { BibliotecaMidia, PlayerVideo } from "./midia-meta";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { montarCampanhaMeta, type ResultadoMontagem } from "@/app/acoes-montagem";
 import type { Rascunho } from "@/lib/rascunhos";
-import { configDoZero, FORMULARIO_PADRAO, normalizarConfig, OBJETIVOS, temLocaisCopiados, type ObjetivoMeta, type ConfigFormulario, type ConfigMeta, type Modelo } from "@/lib/modelos";
+import { configDoZero, FORMULARIO_PADRAO, normalizarConfig, normalizarFormulario, OBJETIVOS, temLocaisCopiados, type ObjetivoMeta, type ConfigFormulario, type ConfigMeta, type Modelo } from "@/lib/modelos";
 import { CamposMeta, campo } from "./campos-meta";
 import { CamposFormulario } from "./editor-formulario";
 
@@ -59,7 +59,7 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
   modelos: Modelo[];
   padroes: Padroes;
   /** modelos de formulário: na montagem dá para criar um formulário novo na página a partir deles */
-  modelosFormulario: Opcao[];
+  modelosFormulario: (Opcao & { config?: Partial<ConfigFormulario> })[];
   /** pedido vindo da caixa "Pergunte ao painel": já faz o esboço com IA */
   pedidoInicial?: string;
   destino?: DestinoMontagem | null;
@@ -89,6 +89,15 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
   // formulário criado na própria montagem (sem precisar de modelo)
   const [formNovo, setFormNovo] = useState<ConfigFormulario>(rascunho?.formularioNovo ?? FORMULARIO_PADRAO);
   const [salvarComoModelo, setSalvarComoModelo] = useState("");
+  // formulário novo que começou como cópia de um modelo (o modelo em si não muda)
+  const [baseModelo, setBaseModelo] = useState<string | null>(null);
+  function editarModeloAqui(id: string) {
+    const m = modelosFormulario.find((x) => x.id === id);
+    if (!m) return;
+    setFormNovo(normalizarFormulario(m.config));
+    setBaseModelo(m.nome);
+    setFormulario("novo");
+  }
   // "modelo:<id>" = criar um formulário novo a partir do modelo; senão o id de um formulário da página
   const [formulario, setFormulario] = useState(
     rascunho?.formulario || padroes.formulario || (modelosFormulario[0] ? `modelo:${modelosFormulario[0].id}` : ""));
@@ -331,7 +340,7 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
           <label className={rotulo}>Formulário instantâneo
             {formularios?.itens.length || modelosFormulario.length || !formularios?.erro ? (
               <select value={formulario} onChange={(e) => setFormulario(e.target.value)} className={campo}>
-                <option value="novo">✚ Criar formulário novo aqui (sem modelo)</option>
+                <option value="novo">{baseModelo ? `✎ Cópia editada de “${baseModelo}”` : "✚ Criar formulário novo aqui (sem modelo)"}</option>
                 {modelosFormulario.length > 0 && (
                   <optgroup label="Criar formulário novo a partir do modelo">
                     {modelosFormulario.map((m) => <option key={m.id} value={`modelo:${m.id}`}>✚ {m.nome}</option>)}
@@ -352,6 +361,12 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
               <input value={formulario} onChange={(e) => setFormulario(e.target.value)} placeholder="ID do formulário" className={campo} />
             )}
             {(formulario.startsWith("modelo:") || formulario === "novo") && <span className="block text-xs text-texto-3">O formulário é criado na página na hora de montar.</span>}
+            {formulario.startsWith("modelo:") && modelosFormulario.find((m) => `modelo:${m.id}` === formulario)?.config && (
+              <button type="button" onClick={() => editarModeloAqui(formulario.slice(7))}
+                className="mt-1 block rounded-lg border border-borda px-3 py-1 text-xs text-texto hover:border-destaque">
+                ✎ Editar só para esta campanha
+              </button>
+            )}
             {formularios?.itens.find((f) => f.id === formulario)?.arquivado && <span className="block text-xs text-texto-3">Está arquivado: o painel reativa antes de criar o anúncio.</span>}
             {formularios?.erro && !formulario.startsWith("modelo:") && (
               <span className="block text-xs text-texto-3">{formularios.erro} Use um modelo de formulário (menu Modelos) ou cole o ID.</span>
@@ -375,6 +390,11 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
       {objetivo === "formulario" && formulario === "novo" && (
         <section className="space-y-4 rounded-2xl border border-borda bg-superficie p-4">
           <h2 className="font-medium">Formulário novo</h2>
+          {baseModelo && (
+            <p className="text-xs text-texto-3">
+              Cópia do modelo <b className="text-texto-2">{baseModelo}</b>: mude o que quiser (nome, perguntas, textos). Vale só para esta campanha; o modelo continua igual.
+            </p>
+          )}
           <CamposFormulario valor={formNovo} onChange={setFormNovo} />
           <label className="flex flex-col gap-1 text-sm md:max-w-md">
             Salvar também como modelo <span className="text-xs text-texto-3">(opcional: dê um nome para reaproveitar em outros clientes)</span>

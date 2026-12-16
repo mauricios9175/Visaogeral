@@ -1,3 +1,4 @@
+import type { ConfigFormulario } from "@/lib/modelos";
 import Link from "next/link";
 import { Aviso, Voltar } from "@/components/ui";
 import { notFound } from "next/navigation";
@@ -111,7 +112,7 @@ export default async function Montar({ params, searchParams }: PageProps<"/clien
         contas={(contas ?? []).map((c) => ({ id: c.id, nome: c.nome }))}
         modelos={((modelos ?? []) as Modelo[]).filter((m) => (m.objetivo as string) !== OBJETIVO_FORMULARIO)
           .map((m) => ({ ...m, config: normalizarConfig(m.config) }))}
-        modelosFormulario={(modelos ?? []).filter((m) => m.objetivo === OBJETIVO_FORMULARIO).map((m) => ({ id: m.id, nome: m.nome }))}
+        modelosFormulario={(modelos ?? []).filter((m) => m.objetivo === OBJETIVO_FORMULARIO).map((m) => ({ id: m.id, nome: m.nome, config: m.config as Partial<ConfigFormulario> }))}
         padroes={(cliente.padroes_meta ?? {}) as Padroes}
         pedidoInicial={pedido?.slice(0, 1000)}
         destino={destino}
