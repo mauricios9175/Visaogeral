@@ -12,6 +12,7 @@ import { camposDoClienteCrm, ehFonteAnuncio, fontesDoCliente, SEM_FONTE } from "
 import { detectarMapa, PARAMETROS_UTM, ROTULO_UTM, type MapaUtm } from "@/lib/utm";
 import { normalizarFunil, type FunilCliente } from "@/lib/funil";
 import { EditorFunil } from "@/components/editor-funil";
+import { TutorialCrm } from "@/components/tutorial-crm";
 
 export const maxDuration = 300;
 
@@ -119,26 +120,7 @@ export default async function ConfigCrm({ params, searchParams }: PageProps<"/cl
             </BotaoEnviar>
           </div>
         </form>
-        <details className="text-xs text-texto-3">
-          <summary className="cursor-pointer">Onde achar o token</summary>
-          <p className="mt-2">
-            <b>RD Station CRM:</b> clique no seu nome (canto superior direito) → Perfil → copie o Token. Use um usuário
-            que veja todas as negociações.
-          </p>
-          <p className="mt-2">
-            <b>Ávora:</b> Configurações → <b>Integrações Privado</b> → Criar nova integração → dê um nome (ex.: Painel) →
-            marque as permissões <i>Ver oportunidades</i> (opportunities.readonly), <i>Ver contatos</i>
-            (contacts.readonly), <i>Ver locais</i> (locations.readonly) e <i>Ver campos personalizados</i>
-            (locations/customFields.readonly) → crie e copie o token. O <b>ID da subconta</b> aparece no endereço do
-            navegador, depois de <code>/location/</code> (ex.: app.avoracrm.com.br/v2/location/<b>aBcD1234EfGh</b>/…).
-          </p>
-          <p className="mt-2">
-            <b>Kommo:</b> entre como administrador → <b>Configurações → Integrações</b> → <b>Criar integração</b> (canto superior
-            direito) → marque “Integração privada”, dê um nome (ex.: Painel), deixe o acesso <i>CRM</i> marcado e salve. Abra a
-            integração → aba <b>Chaves e escopos</b> → <b>Gerar token de longa duração</b> (escolha a validade mais longa) e copie.
-            O <b>endereço da conta</b> é o que aparece no navegador (ex.: <b>minhaempresa.kommo.com</b>).
-          </p>
-        </details>
+        <TutorialCrm atual={(c?.tipo ?? "rd_crm") as "rd_crm" | "highlevel" | "kommo"} conectado={!!c} />
         {c && (
           <p className="text-sm text-texto-2">
             {NOME_CRM[c.tipo]} conectado · última sincronização {quandoFoi(c.ultima_sync)}
