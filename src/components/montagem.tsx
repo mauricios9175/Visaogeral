@@ -312,6 +312,7 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
               </optgroup>
             )}
           </select>
+          {modelo && <span className="block text-xs text-texto-3">Dá para mudar tudo do modelo lá embaixo, só para esta campanha.</span>}
         </label>
         <label className={rotulo}>Conta de anúncio
           <select value={conta} onChange={(e) => setConta(e.target.value)} disabled={!!destino} className={campo}>
@@ -466,7 +467,29 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
         {tocar && <PlayerVideo conta={conta} videoId={tocar.videoId} arquivo={tocar.arquivo} titulo={tocar.nome} onFechar={() => setTocar(null)} />}
       </section>
 
-      <section className="rounded-2xl border border-borda bg-superficie p-4">
+      <section className="space-y-3 rounded-2xl border border-borda bg-superficie p-4">
+        {modelo && (() => {
+          // compara sem a localização (ela vem do cliente, não do modelo)
+          const semLocais = (c: ConfigMeta) => JSON.stringify({ ...normalizarConfig(c), locais: [] });
+          const mudou = semLocais(config) !== semLocais(modelo.config);
+          return (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-fundo px-3 py-2 text-xs text-texto-2">
+              <span>
+                ✎ Cópia do modelo <b className="text-texto">{modelo.nome}</b>: mude o que quiser (nomes, públicos, orçamento, textos).
+                Vale só para esta campanha; o modelo continua igual.
+              </span>
+              {mudou && (
+                <>
+                  <span className="rounded-full bg-atencao-bg px-2 py-0.5 text-atencao">editado</span>
+                  <button type="button" className="text-destaque underline"
+                    onClick={() => setConfig((atual) => normalizarConfig({ ...modelo.config, locais: atual.locais.length ? atual.locais : modelo.config.locais }))}>
+                    voltar ao modelo
+                  </button>
+                </>
+              )}
+            </div>
+          );
+        })()}
         <CamposMeta objetivo={objetivo} valor={config} onChange={setConfig} conta={conta} naMontagem
           parte={soAnuncios ? "anuncio" : destino ? "conjuntos" : "tudo"} orcamentoNaCampanha={destino?.orcamentoNaCampanha} />
       </section>
@@ -481,7 +504,7 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
           </p>
         )}
         {!destino && <label className="flex flex-col gap-1 text-sm md:max-w-md">
-          Salvar esta campanha como modelo <span className="text-xs text-texto-3">(opcional: dê um nome e ela vira modelo junto com a montagem)</span>
+          Salvar esta campanha como modelo <span className="text-xs text-texto-3">(opcional: cria um modelo <b>novo</b> com estas mudanças; o modelo original não muda)</span>
           <input value={salvarModeloComo} onChange={(e) => setSalvarModeloComo(e.target.value)} placeholder="Ex.: Planejados – formulário 3 públicos" className={campo} />
         </label>}
         {!semCriativo && <label className="flex items-center gap-2 text-sm text-texto-2">
