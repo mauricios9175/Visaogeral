@@ -16,7 +16,7 @@ import { Aviso, Voltar } from "@/components/ui";
 import { BotaoEnviar } from "@/components/botao";
 import { EscolherPasta } from "@/components/escolher-pasta";
 import { BuscarHistorico } from "@/components/buscar-historico";
-import { atualizarMesesRecentes, criarModeloRelatorio, gerarRelatorioSlides, salvarAjusteMes } from "../../../../acoes-historico";
+import { salvarInicio, atualizarMesesRecentes, criarModeloRelatorio, gerarRelatorioSlides, salvarAjusteMes } from "../../../../acoes-historico";
 
 export const maxDuration = 300;
 
@@ -29,7 +29,7 @@ const taxa = (v: number | null) => pct(v == null ? null : v * 100);
 export default async function Historico({ params, searchParams }: PageProps<"/clientes/[id]/historico">) {
   const { id } = await params;
   const { msg, ano, conferir } = (await searchParams) as { msg?: string; ano?: string; conferir?: string };
-  const [{ data: cliente }, { meses, erro }, funil, { data: ultima }, config, { data: logins }, { data: gerados }] = await Promise.all([
+  const [{ data: cliente }, { meses, erro, inicio, escondidos, gravados }, funil, { data: ultima }, config, { data: logins }, { data: gerados }] = await Promise.all([
     // pasta_drive vem do SQL 0017
     db().from("clientes").select("id, nome, empresa, pasta_drive").eq("id", id).maybeSingle()
       .then((r) => (r.error ? db().from("clientes").select("id, nome, empresa").eq("id", id).maybeSingle() : r)),
@@ -78,7 +78,7 @@ export default async function Historico({ params, searchParams }: PageProps<"/cl
       {erro && <Aviso>Rode o SQL 0015 no Supabase para usar o histórico ({erro}).</Aviso>}
 
       <section className="flex flex-wrap items-end gap-3 rounded-2xl border border-borda bg-superficie p-4">
-        <BuscarHistorico clienteId={id} opcoes={Array.from({ length: 37 }, (_, i) => mesDe(hoje, -i))} gravados={meses.map((m) => m.mes)} />
+        <BuscarHistorico clienteId={id} opcoes={Array.from({ length: 37 }, (_, i) => mesDe(hoje, -i))} gravados={gravados} />
         {meses.length > 0 && (
           <form action={atualizarMesesRecentes}>
             <input type="hidden" name="cliente_id" value={id} />
@@ -194,7 +194,7 @@ export default async function Historico({ params, searchParams }: PageProps<"/cl
         )}
       </section>
 
-      {meses.length > 0 && (
+      {(meses.length > 0 || escondidos > 0) && (
         <>
           <div className="flex flex-wrap items-center gap-1 text-sm">
             <Link href={`/clientes/${id}/historico`} className={`rounded-md px-3 py-1 ${!anoSel ? "bg-superficie font-medium" : "text-texto-2 hover:text-texto"}`}>
@@ -205,6 +205,19 @@ export default async function Historico({ params, searchParams }: PageProps<"/cl
                 {a}
               </Link>
             ))}
+            {/* meses antes deste somem da tabela, dos totais e dos gráficos do relatório (continuam gravados) */}
+            <form action={salvarInicio} className="ml-auto flex items-center gap-2 text-xs text-texto-2">
+              <input type="hidden" name="cliente_id" value={id} />
+              <label className="flex items-center gap-1.5" title="Meses antes deste não aparecem aqui nem no relatório. Nada é apagado.">
+                Começar em
+                <select name="inicio" defaultValue={inicio?.slice(0, 7) ?? ""} className="rounded-md border border-borda bg-fundo px-2 py-1 capitalize">
+                  <option value="">todos os meses</option>
+                  {[...gravados].reverse().map((m) => <option key={m} value={m.slice(0, 7)}>{nomeMes(m)}</option>)}
+                </select>
+              </label>
+              <BotaoEnviar className="rounded-md border border-borda px-2.5 py-1 hover:border-destaque" aguardando="Salvando…">Aplicar</BotaoEnviar>
+              {escondidos > 0 && <span className="text-texto-3">{escondidos} mês(es) anterior(es) escondido(s)</span>}
+            </form>
           </div>
 
           <div className="overflow-x-auto rounded-2xl border border-borda bg-superficie">

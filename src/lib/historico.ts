@@ -147,11 +147,33 @@ function mesesEntre(desde: string, ate: string) {
   return lista;
 }
 
-export async function lerHistorico(clienteId: string): Promise<{ meses: MesConsolidado[]; erro: string | null }> {
-  const { data, error } = await db().from("historico_mensal").select("*").eq("cliente_id", clienteId).order("mes", { ascending: false });
-  if (error) return { meses: [], erro: error.message };
+/** Mês a partir do qual o histórico aparece (na tela e no relatório); null = todos. Guardado em configuracoes. */
+export async function inicioHistorico(clienteId: string): Promise<string | null> {
+  const { data } = await db().from("configuracoes").select("valor").eq("chave", `historico_inicio:${clienteId}`).maybeSingle();
+  const mes = (data?.valor as { mes?: string } | null)?.mes;
+  return mes && /^\d{4}-\d{2}-01$/.test(mes) ? mes : null;
+}
+
+export async function salvarInicioHistorico(clienteId: string, mes: string | null) {
+  const chave = `historico_inicio:${clienteId}`;
+  if (!mes) await db().from("configuracoes").delete().eq("chave", chave);
+  else await db().from("configuracoes").upsert({ chave, valor: { mes }, atualizado_em: new Date().toISOString() });
+}
+
+/**
+ * Meses do histórico (do mais recente ao mais antigo). Os de antes do "Começar em" do cliente ficam de fora
+ * (continuam gravados: `escondidos` diz quantos); `gravados` são todos os meses salvos.
+ */
+export async function lerHistorico(clienteId: string): Promise<{ meses: MesConsolidado[]; erro: string | null; inicio: string | null; escondidos: number; gravados: string[] }> {
+  const [{ data, error }, inicio] = await Promise.all([
+    db().from("historico_mensal").select("*").eq("cliente_id", clienteId).order("mes", { ascending: false }),
+    inicioHistorico(clienteId).catch(() => null),
+  ]);
+  if (error) return { meses: [], erro: error.message, inicio, escondidos: 0, gravados: [] };
   // meses sem nenhum número (antes de o cliente começar, por exemplo) não aparecem
-  return { meses: ((data ?? []) as LinhaHistorico[]).map(consolidar).filter(temDados), erro: null };
+  const todos = ((data ?? []) as LinhaHistorico[]).map(consolidar).filter(temDados);
+  const meses = inicio ? todos.filter((m) => m.mes >= inicio) : todos;
+  return { meses, erro: null, inicio, escondidos: todos.length - meses.length, gravados: todos.map((m) => m.mes) };
 }
 
 /** Funil do relatório do cliente (nomes e passos); sem CRM, só Leads → Vendas. */

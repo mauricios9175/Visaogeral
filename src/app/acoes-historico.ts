@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { CAMPOS_AJUSTAVEIS, gravarHistorico, mesDe } from "@/lib/historico";
+import { CAMPOS_AJUSTAVEIS, gravarHistorico, mesDe, salvarInicioHistorico } from "@/lib/historico";
 import { hojeISO, somarDias } from "@/lib/datas";
 import { criarModeloNoDrive, gerarRelatorio, linkApresentacao, ORDEM_QUALIFICACAO } from "@/lib/relatorio-slides";
 
@@ -92,4 +92,13 @@ export async function salvarPastaCliente(clienteId: string, pasta: { id: string;
   const { error } = await db().from("clientes").update({ pasta_drive: pasta }).eq("id", clienteId);
   if (error) throw new Error(`${error.message} (rode o SQL 0017 no Supabase)`);
   revalidatePath(`/clientes/${clienteId}/historico`);
+}
+
+/** "Começar em": meses antes dele somem da tabela, dos totais e do relatório (continuam gravados). */
+export async function salvarInicio(form: FormData) {
+  const clienteId = String(form.get("cliente_id"));
+  const mes = String(form.get("inicio") ?? "");
+  const valido = /^\d{4}-\d{2}$/.test(mes) ? `${mes}-01` : null;
+  await salvarInicioHistorico(clienteId, valido);
+  voltar(clienteId, valido ? `Histórico e relatório agora começam em ${valido.slice(5, 7)}/${valido.slice(0, 4)}.` : "Todos os meses voltaram a aparecer.");
 }
