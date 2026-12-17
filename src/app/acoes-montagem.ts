@@ -15,6 +15,7 @@ export type ResultadoMontagem = { ok: boolean; mensagem: string; detalhes: strin
 type Payload = {
   clienteId: string; conta: string; modeloId: string; objetivo: ObjetivoMeta; config: ConfigMeta;
   pagina: string; instagram: string; formulario: string; pixel: string;
+  whatsapp?: string; // objetivo mensagens: número escolhido (vazio = o conectado à página)
   criativos: {
     caminho: string; nome: string; tipo: string; videoId?: string; hash?: string; conta?: string; deOutraConta?: boolean;
     nomeAnuncio?: string; texto?: string; titulo?: string; descricao?: string;
@@ -91,7 +92,7 @@ export async function montarCampanhaMeta(_: ResultadoMontagem | null, form: Form
   try {
     const r = await montarNoMeta({
       contaId: conta.id, token, clienteNome: cliente.nome, objetivo: p.objetivo, config,
-      paginaId: p.pagina, instagramId: p.instagram || null,
+      paginaId: p.pagina, instagramId: p.instagram || null, whatsappNumero: p.objetivo === "mensagens" ? p.whatsapp || null : null,
       formularioId: modeloFormulario ? null : p.formulario || null, pixelId: p.pixel || null,
       criativos: p.criativos, modeloFormulario, manterSemAnuncios: !destino?.conjunto && p.manterSemAnuncios !== false,
       destino: destino && { campanhaId: destino.campanhaId, campanhaNome: destino.campanhaNome, orcamentoNaCampanha: destino.orcamentoNaCampanha, conjunto: destino.conjunto },
@@ -117,6 +118,7 @@ export async function montarCampanhaMeta(_: ResultadoMontagem | null, form: Form
           : `${r.conjuntos} conjunto(s) novo(s) criado(s) PAUSADO(S) ${onde}${r.anuncios ? `, com ${r.anuncios} anúncio(s)` : p.criativos.length ? ", mas o Meta não deixou criar os anúncios (motivo abaixo)" : ", sem anúncios"}.`,
         detalhes: [
           ...(r.formularioCriado ? [`Formulário novo criado na página (id ${r.formularioCriado}).`] : []),
+          ...r.avisos.map((f) => `ℹ ${f}`),
           ...r.falhas.map((f) => `⚠ ${f}`),
           ...avisosCopia.map((f) => `⚠ ${f}`),
         ],
@@ -133,6 +135,7 @@ export async function montarCampanhaMeta(_: ResultadoMontagem | null, form: Form
           "Suba o anúncio pelo Gerenciador (link abaixo); o motivo está logo aqui embaixo.",
       detalhes: [
         ...(r.formularioCriado ? [`Formulário novo criado na página (id ${r.formularioCriado}).`] : []),
+        ...r.avisos.map((f) => `ℹ ${f}`),
         ...r.falhas.map((f) => `⚠ ${f}`),
         ...avisosCopia.map((f) => `⚠ ${f}`),
       ],

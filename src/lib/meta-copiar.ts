@@ -69,7 +69,7 @@ type FormMeta = {
   name?: string; locale?: string; is_optimized_for_quality?: boolean; question_page_custom_headline?: string;
   questions?: { type?: string; label?: string; options?: { value?: string }[] }[];
   context_card?: { title?: string; content?: string[] };
-  thank_you_page?: { title?: string; body?: string; button_type?: string; button_text?: string; website_url?: string };
+  thank_you_page?: { title?: string; body?: string; button_type?: string; button_text?: string; website_url?: string; business_phone_number?: string };
   privacy_policy_url?: string; legal_content?: { privacy_policy?: { url?: string; link_text?: string } };
   tracking_parameters?: Record<string, string> | { key?: string; value?: string }[];
 };
@@ -107,6 +107,9 @@ export async function lerFormularioParaCopiar(formId: string, paginaId: string, 
     politicaUrl: "", politicaTexto: f.legal_content?.privacy_policy?.link_text ?? "",
     agradecimentoTitulo: ty.title ?? "", agradecimentoTexto: ty.body ?? "",
     botaoTexto: ty.button_text ?? "", botaoUrl: ty.button_type === "VIEW_WEBSITE" ? ty.website_url ?? "" : "",
+    // WhatsApp nativo: o número é do outro cliente, então fica vazio (usa o conectado à página de destino)
+    botaoTipo: ty.button_type === "WHATSAPP" ? "whatsapp" : ty.button_type === "VIEW_WEBSITE" && ty.website_url ? "site" : "pagina",
+    botaoWhatsapp: "",
     idioma: f.locale ?? "PT_BR",
     parametros: params.filter((p) => p.chave),
   });

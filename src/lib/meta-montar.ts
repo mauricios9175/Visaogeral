@@ -1,6 +1,6 @@
 import "server-only";
 import { getMeta, montarUrl, postMeta, todasPaginas, BASE_META } from "./meta";
-import { aplicarNome, mensagemParaMeta, ROTULO_CURTO, type ConfigFormulario, type ConfigMeta, type ConjuntoMeta, type Interesse, type Local, type ObjetivoMeta } from "./modelos";
+import { aplicarNome, mensagemParaMeta, numeroWhatsapp, ROTULO_CURTO, type ConfigFormulario, type ConfigMeta, type ConjuntoMeta, type Interesse, type Local, type ObjetivoMeta } from "./modelos";
 import { baixar, linkTemporario } from "./armazenamento";
 import { hojeISO } from "./datas";
 
@@ -237,6 +237,33 @@ export async function ativosDaConta(contaId: string, token: string) {
   };
 }
 
+/**
+ * Números de WhatsApp que dá para usar com a página: o conectado à página (o que o Gerenciador usa por padrão) e,
+ * se o login tiver acesso, os números das contas do WhatsApp Business da BM dona da conta de anúncio.
+ */
+export async function numerosWhatsapp(contaId: string, paginaId: string, token: string) {
+  const lista = new Map<string, { numero: string; nome: string; daPagina: boolean }>();
+  const tokenPagina = await tokenDaPagina(paginaId, token).catch(() => token);
+  type Pg = { whatsapp_number?: string; name?: string };
+  const pg = await getMeta<Pg>(montarUrl(paginaId, tokenPagina, { fields: "whatsapp_number,name" }))
+    .catch(() => getMeta<Pg>(montarUrl(paginaId, token, { fields: "whatsapp_number,name" })).catch(() => null));
+  const daPagina = numeroWhatsapp(pg?.whatsapp_number);
+  if (daPagina) lista.set(daPagina, { numero: daPagina, nome: `conectado à página${pg?.name ? ` ${pg.name}` : ""}`, daPagina: true });
+  // números do WhatsApp Business da BM (pode faltar permissão: segue só com o da página)
+  const bm = await getMeta<{ business?: { id: string } }>(montarUrl(contaId, token, { fields: "business" })).then((x) => x.business?.id, () => undefined);
+  if (bm) {
+    type Waba = { name?: string; phone_numbers?: { data?: { display_phone_number?: string; verified_name?: string }[] } };
+    for (const borda of ["owned_whatsapp_business_accounts", "client_whatsapp_business_accounts"]) {
+      const wabas = await todasPaginas<Waba>(montarUrl(`${bm}/${borda}`, token, { fields: "name,phone_numbers{display_phone_number,verified_name}", limit: "50" })).catch(() => [] as Waba[]);
+      for (const w of wabas) for (const n of w.phone_numbers?.data ?? []) {
+        const numero = numeroWhatsapp(n.display_phone_number);
+        if (numero && !lista.has(numero)) lista.set(numero, { numero, nome: n.verified_name || w.name || "WhatsApp Business", daPagina: false });
+      }
+    }
+  }
+  return [...lista.values()].sort((a, b) => Number(b.daPagina) - Number(a.daPagina));
+}
+
 /** O Meta exige o token da própria página para listar e criar formulários. */
 /**
  * Por que o login do Facebook não dá acesso à página: falta a permissão ou a página não foi escolhida no
@@ -379,14 +406,30 @@ export async function criarFormulario(paginaId: string, token: string, f: Config
     ...(f.introTitulo && {
       context_card: JSON.stringify({ title: f.introTitulo, style: "PARAGRAPH_STYLE", content: [f.introTexto || f.introTitulo] }),
     }),
-    thank_you_page: JSON.stringify({
-      title: f.agradecimentoTitulo || "Obrigado!",
-      body: f.agradecimentoTexto || "Em breve entraremos em contato.",
-      ...(f.botaoUrl
-        ? { button_type: "VIEW_WEBSITE", button_text: f.botaoTexto || "Saiba mais", website_url: f.botaoUrl }
-        : { button_type: "VIEW_ON_FACEBOOK", button_text: f.botaoTexto || "Ver página" }),
-    }),
   };
+  // tela final: o botão (WhatsApp nativo tem formas diferentes de mandar o número; a última reserva é o link wa.me)
+  const telaFinal = (botao: Record<string, string>) => JSON.stringify({
+    title: f.agradecimentoTitulo || "Obrigado!",
+    body: f.agradecimentoTexto || "Em breve entraremos em contato.",
+    ...botao,
+  });
+  const botoes: { botao: Record<string, string>; aviso?: string }[] = [];
+  if (f.botaoTipo === "whatsapp") {
+    const texto = f.botaoTexto || "Falar no WhatsApp";
+    const numero = numeroWhatsapp(f.botaoWhatsapp) || numeroWhatsapp((await getMeta<{ whatsapp_number?: string }>(
+      montarUrl(paginaId, tokenPagina, { fields: "whatsapp_number" })).catch(() => null))?.whatsapp_number);
+    if (numero.startsWith("55")) botoes.push({ botao: { button_type: "WHATSAPP", button_text: texto, business_phone_number: numero.slice(2), country_code: "BR" } });
+    if (numero) botoes.push({ botao: { button_type: "WHATSAPP", button_text: texto, business_phone_number: `+${numero}` } });
+    botoes.push({ botao: { button_type: "WHATSAPP", button_text: texto } });
+    if (numero) botoes.push({
+      botao: { button_type: "VIEW_WEBSITE", button_text: texto, website_url: `https://wa.me/${numero}` },
+      aviso: "O Meta não aceitou o botão nativo de WhatsApp na tela final do formulário; ficou um botão com o link do WhatsApp (wa.me), que abre a mesma conversa.",
+    });
+  } else if (f.botaoTipo === "site" && f.botaoUrl.trim()) {
+    botoes.push({ botao: { button_type: "VIEW_WEBSITE", button_text: f.botaoTexto || "Saiba mais", website_url: f.botaoUrl.trim() } });
+  } else {
+    botoes.push({ botao: { button_type: "VIEW_ON_FACEBOOK", button_text: f.botaoTexto || "Ver página" } });
+  }
   const politicas = await politicasCandidatas(paginaId, tokenPagina, f);
   if (!politicas.length) {
     throw new Error(
@@ -394,27 +437,25 @@ export async function criarFormulario(paginaId: string, token: string, f: Config
       "(nenhum formulário com política e nenhum site cadastrado na página). Informe o link da política no modelo de formulário.",
     );
   }
-  // tenta cada política até o Meta aceitar; outros erros (pergunta inválida etc.) param na hora
+  // tenta cada política até o Meta aceitar; botão recusado: a próxima forma do botão; outros erros param na hora
   const tentativas: string[] = [];
+  const ehPolitica = (e: unknown) => /privacy|legal_content|privacidade|conte[uú]do legal/i.test(msgErro(e));
+  let b = 0;
   for (const pol of politicas) {
-    try {
-      const r = await postMeta(`${paginaId}/leadgen_forms`, tokenPagina, { ...base, questions: JSON.stringify(perguntas), ...pol.params });
-      return { id: String(r.id) };
-    } catch (e) {
-      // chave recusada (acento, "?"…): tenta de novo com a chave simples, ainda com o texto da resposta
-      if (/\bkey\b|chave/i.test(msgErro(e)) && JSON.stringify(perguntas) !== JSON.stringify(montarPerguntas(chaveSimples))) {
-        perguntas = montarPerguntas(chaveSimples);
-        try {
-          const r = await postMeta(`${paginaId}/leadgen_forms`, tokenPagina, { ...base, questions: JSON.stringify(perguntas), ...pol.params });
-          return { id: String(r.id) };
-        } catch (e2) {
-          if (!/privacy|legal_content|privacidade|conte[uú]do legal/i.test(msgErro(e2))) throw e2;
-          tentativas.push(`${pol.rotulo}: ${msgErro(e2)}`);
-          continue;
-        }
+    for (;;) {
+      try {
+        const r = await postMeta(`${paginaId}/leadgen_forms`, tokenPagina, {
+          ...base, questions: JSON.stringify(perguntas), thank_you_page: telaFinal(botoes[b].botao), ...pol.params,
+        });
+        return { id: String(r.id), aviso: botoes[b].aviso };
+      } catch (e) {
+        // chave recusada (acento, "?"…): de novo com a chave simples, ainda com o texto da resposta
+        const simples = montarPerguntas(chaveSimples);
+        if (/\bkey\b|chave/i.test(msgErro(e)) && JSON.stringify(perguntas) !== JSON.stringify(simples)) { perguntas = simples; continue; }
+        if (ehPolitica(e)) { tentativas.push(`${pol.rotulo}: ${msgErro(e)}`); break; }
+        if (b < botoes.length - 1) { b++; continue; }
+        throw e;
       }
-      if (!/privacy|legal_content|privacidade|conte[uú]do legal/i.test(msgErro(e))) throw e;
-      tentativas.push(`${pol.rotulo}: ${msgErro(e)}`);
     }
   }
   throw new Error(`o Meta recusou as políticas de privacidade encontradas. Tentativas: ${tentativas.join(" | ")}. Informe o link da política no modelo de formulário.`);
@@ -545,6 +586,8 @@ export type DadosMontagem = {
   paginaId: string; instagramId: string | null; formularioId: string | null; pixelId: string | null;
   /** cada criativo pode ter a copy própria (nome do anúncio, texto, título, descrição); sem ela, vale a do modelo */
   criativos: { caminho: string; nome: string; tipo: string; videoId?: string; hash?: string; nomeAnuncio?: string; texto?: string; titulo?: string; descricao?: string }[];
+  /** objetivo mensagens: o número de WhatsApp do anúncio (vazio = o conectado à página) */
+  whatsappNumero?: string | null;
   /** objetivo formulário: em vez de um formulário existente, cria um novo na página a partir deste modelo */
   modeloFormulario?: ConfigFormulario | null;
   /** se nenhum anúncio puder ser criado, manter campanha, conjuntos e formulário (pausados) em vez de desfazer */
@@ -577,11 +620,13 @@ export async function montarNoMeta(d: DadosMontagem) {
   // 0. formulário novo (modelo ou criado na montagem). Se a montagem falhar depois, ele fica ativo na página
   // para ser reaproveitado (antes era arquivado, e sumia da lista).
   let formularioCriado: string | null = null;
+  const avisos: string[] = [];
   if (d.objetivo === "formulario" && d.modeloFormulario) {
     try {
       const f = await criarFormulario(d.paginaId, d.token, d.modeloFormulario, vars);
       d = { ...d, formularioId: f.id };
       formularioCriado = f.id;
+      if (f.aviso) avisos.push(f.aviso);
     } catch (e) {
       throw new Error(`Formulário: ${msgErro(e)}`);
     }
@@ -627,14 +672,18 @@ export async function montarNoMeta(d: DadosMontagem) {
     // 2. um conjunto por público
     const destino =
       d.objetivo === "formulario" ? { optimization_goal: "LEAD_GENERATION", destination_type: "ON_AD", promoted_object: { page_id: d.paginaId } }
-      : d.objetivo === "mensagens" ? { optimization_goal: "CONVERSATIONS", destination_type: "WHATSAPP", promoted_object: { page_id: d.paginaId } }
+      : d.objetivo === "mensagens" ? {
+          optimization_goal: "CONVERSATIONS", destination_type: "WHATSAPP",
+          // número escolhido (a página pode ter mais de um); sem ele, o Meta usa o conectado à página
+          promoted_object: { page_id: d.paginaId, ...(numeroWhatsapp(d.whatsappNumero) && { whatsapp_phone_number: numeroWhatsapp(d.whatsappNumero) }) } as Record<string, string>,
+        }
       : { optimization_goal: "OFFSITE_CONVERSIONS", destination_type: "WEBSITE", promoted_object: { pixel_id: d.pixelId, custom_event_type: "LEAD" } };
     const inicio = new Date(Date.now() + 10 * 60_000).toISOString();
     const conjuntos: { id: string; nome: string }[] = dest?.conjunto ? [dest.conjunto] : [];
     for (const p of dest?.conjunto ? [] : c.conjuntos) {
       const nome = aplicarNome(p.nome, vars);
       try {
-        const r = await postMeta(`${d.contaId}/adsets`, d.token, {
+        const criar = () => postMeta(`${d.contaId}/adsets`, d.token, {
           name: nome,
           campaign_id: campanhaId,
           status: "PAUSED",
@@ -645,6 +694,14 @@ export async function montarNoMeta(d: DadosMontagem) {
           targeting: JSON.stringify(segmentacao(c, p)),
           ...(!orcamentoNaCampanha && { daily_budget: centavos(p.orcamentoDiario), bid_strategy: "LOWEST_COST_WITHOUT_CAP" }),
           start_time: inicio,
+        });
+        const r = await criar().catch(async (e) => {
+          // número de WhatsApp recusado: cria com o número conectado à página e avisa
+          const po = destino.promoted_object as Record<string, string>;
+          if (!po.whatsapp_phone_number) throw e;
+          delete po.whatsapp_phone_number;
+          avisos.push(`O Meta não aceitou o número de WhatsApp escolhido (${msgErro(e)}); os conjuntos usam o número conectado à página. Confira no Gerenciador.`);
+          return criar();
         });
         conjuntos.push({ id: String(r.id), nome });
         criadosConjuntos.push(String(r.id));
@@ -719,7 +776,7 @@ export async function montarNoMeta(d: DadosMontagem) {
     const motivos = [...new Set(falhas.map((f) => f.replace(/^.*?: /, "")))];
     const resumo = motivos.length === 1 && falhas.length > 1 ? [`${falhas.length} anúncio(s): ${motivos[0]}`] : falhas;
     if (!anuncios && !d.manterSemAnuncios) throw new Error(`Nenhum anúncio foi criado. ${resumo.join(" | ")}`);
-    return { campanhaId, campanhaNome: campanhaNomeFinal, conjuntos: dest?.conjunto ? 0 : conjuntos.length, anuncios, falhas: resumo, formularioCriado };
+    return { campanhaId, campanhaNome: campanhaNomeFinal, conjuntos: dest?.conjunto ? 0 : conjuntos.length, anuncios, falhas: resumo, formularioCriado, avisos };
   } catch (e) {
     // desfaz: campanha nova → apaga a campanha (conjuntos e anúncios vão junto); campanha que já existia → só os
     // conjuntos criados agora. O formulário fica para reaproveitar.

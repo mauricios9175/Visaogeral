@@ -28,7 +28,19 @@ export function EditorFormulario({ modelo }: { modelo?: ModeloFormulario }) {
 }
 
 /** Campos do formulário instantâneo (usados no modelo e na montagem da campanha). */
-export function CamposFormulario({ valor: f, onChange: setF }: { valor: ConfigFormulario; onChange: (f: ConfigFormulario) => void }) {
+export type NumeroWhatsapp = { numero: string; nome: string; daPagina: boolean };
+
+/** +55 (65) 99999-9999 */
+export function formatarWhatsapp(n: string) {
+  const m = n.match(/^55(\d{2})(\d{4,5})(\d{4})$/);
+  return m ? `+55 (${m[1]}) ${m[2]}-${m[3]}` : `+${n}`;
+}
+
+export function CamposFormulario({ valor: f, onChange: setF, numeros }: {
+  valor: ConfigFormulario; onChange: (f: ConfigFormulario) => void;
+  /** na montagem: os números de WhatsApp da página escolhida (no modelo não há página) */
+  numeros?: NumeroWhatsapp[] | null;
+}) {
   const set = <K extends keyof ConfigFormulario>(k: K, v: ConfigFormulario[K]) => setF({ ...f, [k]: v });
   const temPadrao = (tipo: PerguntaForm["tipo"]) => f.perguntas.some((p) => p.tipo === tipo);
   const alternarPadrao = (tipo: PerguntaForm["tipo"]) =>
@@ -140,10 +152,45 @@ export function CamposFormulario({ valor: f, onChange: setF }: { valor: ConfigFo
         <legend className="mb-2 text-sm font-medium">Tela de agradecimento</legend>
         <label className={rotulo}>Título<input value={f.agradecimentoTitulo} onChange={(e) => set("agradecimentoTitulo", e.target.value)} className={campo} /></label>
         <label className={rotulo}>Texto<input value={f.agradecimentoTexto} onChange={(e) => set("agradecimentoTexto", e.target.value)} className={campo} /></label>
+        <fieldset className="space-y-1.5 text-sm md:col-span-2">
+          <span className="text-sm">Botão no final</span>
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {([["whatsapp", "WhatsApp (nativo do Meta)"], ["site", "Site"], ["pagina", "Página do Facebook"]] as const).map(([v, t]) => (
+              <label key={v} className="flex items-center gap-1.5">
+                <input type="radio" checked={f.botaoTipo === v} onChange={() => setF({ ...f, botaoTipo: v,
+                  botaoTexto: v === "whatsapp" && !f.botaoTexto ? "Falar no WhatsApp" : f.botaoTexto })} />
+                {t}
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <label className={rotulo}>Texto do botão<input value={f.botaoTexto} onChange={(e) => set("botaoTexto", e.target.value)} className={campo} /></label>
-        <label className={rotulo}>Link do botão <span className={dica}>(site ou WhatsApp: https://wa.me/5565999999999)</span>
-          <input value={f.botaoUrl} onChange={(e) => set("botaoUrl", e.target.value)} placeholder="https://" className={campo} />
-        </label>
+        {f.botaoTipo === "whatsapp" && (
+          <label className={rotulo}>Número do WhatsApp
+            {numeros?.length ? (
+              <select value={numeros.some((n) => n.numero === f.botaoWhatsapp) || !f.botaoWhatsapp ? f.botaoWhatsapp : "outro"}
+                onChange={(e) => set("botaoWhatsapp", e.target.value === "outro" ? "55" : e.target.value)} className={campo}>
+                <option value="">O conectado à página {numeros.find((n) => n.daPagina) ? `(${formatarWhatsapp(numeros.find((n) => n.daPagina)!.numero)})` : ""}</option>
+                {numeros.filter((n) => !n.daPagina).map((n) => <option key={n.numero} value={n.numero}>{formatarWhatsapp(n.numero)} · {n.nome}</option>)}
+                <option value="outro">Outro número…</option>
+              </select>
+            ) : null}
+            {(!numeros?.length || (f.botaoWhatsapp && !numeros.some((n) => n.numero === f.botaoWhatsapp))) && (
+              <input value={f.botaoWhatsapp} onChange={(e) => set("botaoWhatsapp", e.target.value.replace(/[^\d+ ()-]/g, ""))}
+                placeholder={numeros ? "5565999999999" : "vazio = o número conectado à página"} className={campo} />
+            )}
+            <span className={dica}>
+              {numeros === undefined
+                ? "No modelo, deixe vazio para usar o número conectado à página de cada cliente."
+                : numeros?.length ? "Com DDI e DDD, só números." : "Nenhum número conectado à página foi encontrado: digite com DDI e DDD (ex.: 5565999999999)."}
+            </span>
+          </label>
+        )}
+        {f.botaoTipo === "site" && (
+          <label className={rotulo}>Link do botão
+            <input value={f.botaoUrl} onChange={(e) => set("botaoUrl", e.target.value)} placeholder="https://" className={campo} />
+          </label>
+        )}
       </fieldset>
 
     </div>

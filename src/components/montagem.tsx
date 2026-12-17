@@ -7,7 +7,7 @@ import { montarCampanhaMeta, type ResultadoMontagem } from "@/app/acoes-montagem
 import type { Rascunho } from "@/lib/rascunhos";
 import { configDoZero, FORMULARIO_PADRAO, normalizarConfig, normalizarFormulario, OBJETIVOS, temLocaisCopiados, type ObjetivoMeta, type ConfigFormulario, type ConfigMeta, type Modelo } from "@/lib/modelos";
 import { CamposMeta, campo } from "./campos-meta";
-import { CamposFormulario } from "./editor-formulario";
+import { CamposFormulario, formatarWhatsapp, type NumeroWhatsapp } from "./editor-formulario";
 
 type Opcao = { id: string; nome: string; arquivado?: boolean };
 type Ativos = { paginas: Opcao[]; instagram: Opcao[]; pixels: Opcao[]; erro?: string };
@@ -86,6 +86,9 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
   const [instagram, setInstagram] = useState(rascunho ? rascunho.instagram : padroes.instagram ?? "");
   const [pixel, setPixel] = useState(rascunho?.pixel || padroes.pixel || "");
   const [formularios, setFormularios] = useState<{ itens: Opcao[]; erro?: string } | null>(null);
+  // números de WhatsApp da página (mensagens: escolher o número; formulário: botão final de WhatsApp)
+  const [numerosWpp, setNumerosWpp] = useState<NumeroWhatsapp[] | null>(null);
+  const [whatsapp, setWhatsapp] = useState(rascunho?.whatsapp ?? "");
   // formulário criado na própria montagem (sem precisar de modelo)
   const [formNovo, setFormNovo] = useState<ConfigFormulario>(rascunho?.formularioNovo ?? FORMULARIO_PADRAO);
   const [salvarComoModelo, setSalvarComoModelo] = useState("");
@@ -124,7 +127,7 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
       const r: Rascunho = {
         id: rascunhoId, clienteId, titulo: tituloRascunho.trim() || config.nomeCampanha || "Rascunho",
         origem: rascunho?.origem ?? "Montagem guardada para depois", criadoEm: rascunho?.criadoEm ?? new Date().toISOString(),
-        atualizadoEm: new Date().toISOString(), objetivo, conta, destino: destino ?? null, config, pagina, instagram, formulario, pixel,
+        atualizadoEm: new Date().toISOString(), objetivo, conta, destino: destino ?? null, config, pagina, instagram, whatsapp, formulario, pixel,
         formularioNovo: formulario === "novo" ? formNovo : null,
         criativos, avisos: rascunho?.avisos ?? [],
       };
@@ -136,7 +139,7 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
         }).catch(() => null);
     }, 1500);
     return () => clearTimeout(t);
-  }, [rascunhoId, tituloRascunho, objetivo, conta, destino, config, pagina, instagram, formulario, pixel, criativos, clienteId, rascunho, formNovo, criarRascunho]);
+  }, [rascunhoId, tituloRascunho, objetivo, conta, destino, config, pagina, instagram, whatsapp, formulario, pixel, criativos, clienteId, rascunho, formNovo, criarRascunho]);
 
   // publicou: o rascunho some da lista
   // publicou: o servidor já apagou o rascunho; aqui o salvamento automático para (senão ele recriaria o rascunho)
@@ -168,6 +171,15 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
     }).catch(() => vivo && setAtivos({ paginas: [], instagram: [], pixels: [], erro: "Falha ao buscar os ativos da conta." }));
     return () => { vivo = false; };
   }, [conta]);
+
+  // números de WhatsApp da página escolhida
+  useEffect(() => {
+    if (objetivo === "site" || !conta || !pagina) return;
+    let vivo = true;
+    fetch(`/api/meta/whatsapp?conta=${encodeURIComponent(conta)}&pagina=${pagina}`).then((r) => r.json())
+      .then((j: { numeros?: NumeroWhatsapp[] }) => vivo && setNumerosWpp(j.numeros ?? []), () => vivo && setNumerosWpp([]));
+    return () => { vivo = false; };
+  }, [objetivo, conta, pagina]);
 
   // formulários da página (só no objetivo formulário)
   useEffect(() => {
@@ -248,7 +260,7 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
   // sem criativo: cria só a campanha e os conjuntos (o anúncio é subido depois no Gerenciador)
   const semCriativo = !criativosDaConta.length && !soAnuncios;
   const payload = {
-    clienteId, conta, modeloId, objetivo, pagina, instagram, formulario, pixel, criativos: criativosDaConta,
+    clienteId, conta, modeloId, objetivo, pagina, instagram, formulario, pixel, criativos: criativosDaConta, whatsapp,
     // numa campanha com orçamento (CBO), os conjuntos novos ficam sem orçamento próprio
     config: destino ? { ...config, orcamentoEm: destino.orcamentoNaCampanha ? "campanha" : "conjunto" } : config,
     destino: destino ? { campanha: destino.campanhaId, conjunto: destino.conjunto?.id } : null,
@@ -382,9 +394,26 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
           </label>
         )}
         {objetivo === "mensagens" && (
-          <p className="text-xs text-texto-3 md:col-span-2">
-            O WhatsApp usado é o número conectado à página escolhida (Configurações da página → WhatsApp).
-          </p>
+          <label className={rotulo}>Número do WhatsApp
+            <select value={numerosWpp?.some((n) => n.numero === whatsapp) || !whatsapp ? whatsapp : "outro"}
+              onChange={(e) => setWhatsapp(e.target.value === "outro" ? "55" : e.target.value)} className={campo}>
+              <option value="">
+                {numerosWpp === null ? "Buscando os números da página…"
+                  : numerosWpp.find((n) => n.daPagina) ? `${formatarWhatsapp(numerosWpp.find((n) => n.daPagina)!.numero)} · conectado à página (padrão)`
+                  : "O conectado à página (padrão)"}
+              </option>
+              {numerosWpp?.filter((n) => !n.daPagina).map((n) => <option key={n.numero} value={n.numero}>{formatarWhatsapp(n.numero)} · {n.nome}</option>)}
+              <option value="outro">Outro número…</option>
+            </select>
+            {whatsapp && !numerosWpp?.some((n) => n.numero === whatsapp) && (
+              <input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value.replace(/\D/g, ""))} placeholder="5565999999999" className={`${campo} mt-1`} />
+            )}
+            <span className="block text-xs text-texto-3">
+              {numerosWpp && !numerosWpp.length
+                ? "Nenhum número conectado a esta página. Conecte em Configurações da página → WhatsApp (ou na BM) e recarregue."
+                : "Os números conectados à página e à BM do cliente. O número precisa estar conectado à página para o Meta aceitar."}
+            </span>
+          </label>
         )}
       </section>
 
@@ -396,7 +425,7 @@ export function Montagem({ clienteId, clienteNome, contas, modelos: todosModelos
               Cópia do modelo <b className="text-texto-2">{baseModelo}</b>: mude o que quiser (nome, perguntas, textos). Vale só para esta campanha; o modelo continua igual.
             </p>
           )}
-          <CamposFormulario valor={formNovo} onChange={setFormNovo} />
+          <CamposFormulario valor={formNovo} onChange={setFormNovo} numeros={numerosWpp} />
           <label className="flex flex-col gap-1 text-sm md:max-w-md">
             Salvar também como modelo <span className="text-xs text-texto-3">(opcional: dê um nome para reaproveitar em outros clientes)</span>
             <input value={salvarComoModelo} onChange={(e) => setSalvarComoModelo(e.target.value)} placeholder="Ex.: Planejados – orçamento" className={campo} />

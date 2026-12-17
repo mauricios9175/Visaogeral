@@ -35,6 +35,7 @@ export type Rascunho = {
   config: ConfigMeta;
   pagina: string;
   instagram: string;
+  whatsapp?: string;         // objetivo mensagens: número de WhatsApp escolhido (vazio = o da página)
   formulario: string;
   formularioNovo?: ConfigFormulario | null; // formulario = "novo": o formulário a criar na página
   pixel: string;

@@ -260,7 +260,10 @@ export type ConfigFormulario = {
   agradecimentoTitulo: string;
   agradecimentoTexto: string;
   botaoTexto: string;
-  botaoUrl: string;          // site ou link do WhatsApp (https://wa.me/55…)
+  /** botão da tela final: WhatsApp nativo do Meta, um site ou a página do Facebook */
+  botaoTipo: "whatsapp" | "site" | "pagina";
+  botaoUrl: string;          // botaoTipo "site": o link
+  botaoWhatsapp: string;     // botaoTipo "whatsapp": número com DDI (5565999999999); vazio = o número conectado à página
   idioma: string;            // idioma do formulário no Meta (PT_BR, EN_US…)
   parametros: { chave: string; valor: string }[]; // parâmetros de rastreamento do formulário (vão junto com o lead)
 };
@@ -301,7 +304,9 @@ export const FORMULARIO_PADRAO: ConfigFormulario = {
   agradecimentoTitulo: "Recebemos seus dados!",
   agradecimentoTexto: "Em breve um consultor vai entrar em contato pelo WhatsApp.",
   botaoTexto: "Falar no WhatsApp",
+  botaoTipo: "whatsapp",
   botaoUrl: "",
+  botaoWhatsapp: "",
   idioma: "PT_BR",
   // como no Gerenciador (Configurações do formulário → Parâmetros de rastreamento); aceita {{campaign.name}} etc.
   parametros: [
@@ -312,7 +317,15 @@ export const FORMULARIO_PADRAO: ConfigFormulario = {
 };
 
 export function normalizarFormulario(c: Partial<ConfigFormulario> | null | undefined): ConfigFormulario {
-  return { ...FORMULARIO_PADRAO, ...(c ?? {}), perguntas: c?.perguntas?.length ? c.perguntas : FORMULARIO_PADRAO.perguntas };
+  // modelos de antes do botão de WhatsApp nativo: link preenchido = site; sem link = página do Facebook (como era)
+  const botaoTipo = c?.botaoTipo ?? (c ? (c.botaoUrl?.trim() ? "site" : "pagina") : FORMULARIO_PADRAO.botaoTipo);
+  return { ...FORMULARIO_PADRAO, ...(c ?? {}), botaoTipo, perguntas: c?.perguntas?.length ? c.perguntas : FORMULARIO_PADRAO.perguntas };
+}
+
+/** Só os dígitos do número de WhatsApp; sem DDI (10 ou 11 dígitos), põe o 55 do Brasil. */
+export function numeroWhatsapp(v: string | null | undefined) {
+  const d = String(v ?? "").replace(/\D/g, "");
+  return d.length === 10 || d.length === 11 ? `55${d}` : d;
 }
 
 // ---------- Locais copiados de um conjunto (raio em volta de endereço, CEPs, bairros…) ----------
