@@ -14,7 +14,9 @@ const hojeBR = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_P
 const dataBR = (iso: string) => { const [a, m, d] = iso.slice(0, 10).split("-"); return `${d}/${m}${a === hojeBR().slice(0, 4) ? "" : `/${a.slice(2)}`}`; };
 const quando = (iso: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 const diasDesde = (iso: string) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000));
-const campo = "w-full rounded-lg border border-borda bg-fundo px-2.5 py-2 text-sm outline-none focus:border-destaque";
+// caixa = campo sem largura (para quem define a própria); campo = ocupa a linha toda
+const caixa = "rounded-lg border border-borda bg-fundo px-2.5 py-2 text-sm outline-none focus:border-destaque";
+const campo = `w-full ${caixa}`;
 const COR_TIPO: Record<TipoEtapa, string> = { aberta: "bg-destaque", ganho: "bg-bom", perdido: "bg-critico" };
 
 async function chamar<T>(corpo: object): Promise<T> {
@@ -357,7 +359,7 @@ function Painel({ lead, novoEm, etapas, hoje, tarefas, onFechar, onLead, onCriad
           {/* etapa + atalhos */}
           {lead && (
             <div className="flex flex-wrap items-center gap-2">
-              <select value={lead.etapa} disabled={ocupado} className={`${campo} w-auto font-semibold`}
+              <select value={lead.etapa} disabled={ocupado} className={`${caixa} font-semibold`}
                 onChange={(e) => fazer(async () => {
                   const { lead: l } = await chamar<{ lead: Lead }>({ op: "mover", id: lead.id, etapa: e.target.value, ordem: -Date.now() / 1000 });
                   onLead(l);
@@ -402,7 +404,7 @@ function Painel({ lead, novoEm, etapas, hoje, tarefas, onFechar, onLead, onCriad
               <h3 className="text-sm font-bold">Próximo passo</h3>
               <div className="mt-2 flex flex-wrap items-end gap-2">
                 <label className="text-xs text-texto-3">{ROTULOS.proximo_contato}
-                  <input type="date" value={form.proximo_contato} onChange={(e) => mudar("proximo_contato", e.target.value)} onBlur={() => salvarCampo("proximo_contato")} className={`${campo} mt-0.5 w-auto text-texto`} />
+                  <input type="date" value={form.proximo_contato} onChange={(e) => mudar("proximo_contato", e.target.value)} onBlur={() => salvarCampo("proximo_contato")} className={`${caixa} mt-0.5 block text-texto`} />
                 </label>
                 {[1, 3, 7].map((d) => {
                   const iso = new Date(Date.parse(`${hoje}T12:00:00Z`) + d * 86_400_000).toISOString().slice(0, 10);
@@ -437,7 +439,7 @@ function Painel({ lead, novoEm, etapas, hoje, tarefas, onFechar, onLead, onCriad
                 });
               }}>
                 <input value={tarefa} onChange={(e) => setTarefa(e.target.value)} placeholder="Ex.: mandar proposta, ligar, enviar case…" className={`${campo} min-w-0 flex-1`} />
-                <input type="date" value={dataTarefa} onChange={(e) => setDataTarefa(e.target.value)} className={`${campo} w-auto`} />
+                <input type="date" value={dataTarefa} onChange={(e) => setDataTarefa(e.target.value)} className={`${caixa} shrink-0`} />
                 <button disabled={ocupado || !tarefa.trim()} className="rounded-lg bg-destaque px-3 text-sm font-semibold text-white disabled:opacity-50">Adicionar</button>
               </form>
             </section>
@@ -539,8 +541,8 @@ function EditorEtapas({ etapas, leads, onFechar, onSalvo }: { etapas: Etapa[]; l
                 <button type="button" onClick={() => mover(i, -1)} disabled={i === 0} className="px-1 text-xs text-texto-3 disabled:opacity-30" aria-label="Subir">▲</button>
                 <button type="button" onClick={() => mover(i, 1)} disabled={i === lista.length - 1} className="px-1 text-xs text-texto-3 disabled:opacity-30" aria-label="Descer">▼</button>
               </div>
-              <input value={e.nome} onChange={(ev) => setLista((xs) => xs.map((x) => (x.id === e.id ? { ...x, nome: ev.target.value } : x)))} className={`${campo} min-w-0 flex-1`} />
-              <select value={e.tipo} onChange={(ev) => setLista((xs) => xs.map((x) => (x.id === e.id ? { ...x, tipo: ev.target.value as TipoEtapa } : x)))} className={`${campo} w-auto`}>
+              <input value={e.nome} onChange={(ev) => setLista((xs) => xs.map((x) => (x.id === e.id ? { ...x, nome: ev.target.value } : x)))} className={`${caixa} min-w-0 flex-1`} />
+              <select value={e.tipo} onChange={(ev) => setLista((xs) => xs.map((x) => (x.id === e.id ? { ...x, tipo: ev.target.value as TipoEtapa } : x)))} className={`${caixa} w-32 shrink-0`}>
                 <option value="aberta">Em aberto</option>
                 <option value="ganho">Ganho</option>
                 <option value="perdido">Perdido</option>
