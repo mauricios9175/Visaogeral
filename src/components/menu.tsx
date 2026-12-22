@@ -19,6 +19,10 @@ export const ITENS: Item[] = [
     icone: icone(<><path d="M9 11l3 3 8-8" /><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9" /></>),
   },
   {
+    href: "/prospeccao", rotulo: "Prospecção",
+    icone: icone(<><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="11" rx="1.5" /><rect x="17" y="4" width="4" height="7" rx="1.5" /></>),
+  },
+  {
     href: "/anotacoes", rotulo: "Anotações",
     icone: icone(<><path d="M5 3h10l4 4v14H5z" /><path d="M9 9h6M9 13h6M9 17h3" /></>),
   },
