@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "./db";
-import { CAMPOS_LEAD, ETAPAS_PADRAO, type Anotacao, type Etapa, type Lead, type MudancaLead, type TipoEtapa } from "./prospeccao-tipos";
+import { CAMPOS_LEAD, ETAPAS_PADRAO, type Anotacao, type Etapa, type FiltroSalvo, type Lead, type MudancaLead, type Status } from "./prospeccao-tipos";
 
 // Prospecção: Kanban dos leads do próprio gestor (não é um CRM inteiro: etapas, contato, anotações e tarefas).
 // Leads na tabela prospeccao_leads; etapas em configuracoes ("prospeccao_etapas"); tarefas são as tarefas do painel.
@@ -13,21 +13,21 @@ export class SemTabela extends Error {}
 
 function erroDoBanco(e: { message: string; code?: string } | null) {
   if (!e) return;
-  if (e.code === "42P01" || e.code === "PGRST205" || /does not exist|could not find the table/i.test(e.message)) throw new SemTabela(e.message);
+  // tabela ou coluna nova que ainda não existe (falta rodar o SQL da Prospecção)
+  if (["42P01", "42703", "PGRST205", "PGRST204"].includes(e.code ?? "") || /does not exist|could not find the/i.test(e.message)) throw new SemTabela(e.message);
   throw new Error(e.message);
 }
 
 export async function lerEtapas(): Promise<Etapa[]> {
   const { data } = await db().from("configuracoes").select("valor").eq("chave", CHAVE_ETAPAS).maybeSingle();
   const v = data?.valor;
-  return Array.isArray(v) && v.length ? (v as Etapa[]) : ETAPAS_PADRAO;
+  return Array.isArray(v) && v.length ? (v as Etapa[]).map((e) => ({ id: e.id, nome: e.nome })) : ETAPAS_PADRAO;
 }
 
 /** Salva as etapas (nomes, ordem, novas). Uma etapa com leads não pode sumir. */
 export async function salvarEtapas(etapas: Etapa[]) {
-  const tipos: TipoEtapa[] = ["aberta", "ganho", "perdido"];
   const limpas = etapas
-    .map((e) => ({ id: String(e.id || crypto.randomUUID()).slice(0, 60), nome: String(e.nome ?? "").trim().slice(0, 60), tipo: tipos.includes(e.tipo) ? e.tipo : "aberta" }))
+    .map((e) => ({ id: String(e.id || crypto.randomUUID()).slice(0, 60), nome: String(e.nome ?? "").trim().slice(0, 60) }))
     .filter((e) => e.nome);
   if (!limpas.length) throw new Error("Deixe pelo menos uma etapa.");
   if (new Set(limpas.map((e) => e.id)).size !== limpas.length) throw new Error("Etapas repetidas.");
@@ -43,10 +43,16 @@ export async function salvarEtapas(etapas: Etapa[]) {
   return limpas;
 }
 
+/** Confere se a tabela e as colunas novas já existem (senão a tela mostra o SQL para rodar). */
+export async function conferirTabela() {
+  const { error } = await db().from(TABELA).select("id, status, status_em").limit(1);
+  erroDoBanco(error);
+}
+
 export async function listarLeads(): Promise<Lead[]> {
   const { data, error } = await db().from(TABELA).select("*").order("ordem").limit(2000);
   erroDoBanco(error);
-  return ((data ?? []) as Lead[]).map((l) => ({ ...l, valor: l.valor == null ? null : Number(l.valor), anotacoes: Array.isArray(l.anotacoes) ? l.anotacoes : [] }));
+  return ((data ?? []) as Lead[]).map((l) => ({ ...l, valor: l.valor == null ? null : Number(l.valor), anotacoes: Array.isArray(l.anotacoes) ? l.anotacoes : [], status: l.status ?? "aberto" }));
 }
 
 async function lerLead(id: string): Promise<Lead> {
@@ -157,4 +163,41 @@ export async function virarCliente(id: string) {
   }).eq("id", id).select("*").single();
   erroDoBanco(e2);
   return { lead: data as Lead, clienteId: cliente.id as string };
+}
+
+/** Em aberto / ganho / perdido. O lead continua na etapa: assim dá para ver em que etapa cada um foi perdido. */
+export async function mudarStatus(id: string, status: Status, motivo?: string | null) {
+  if (!["aberto", "ganho", "perdido"].includes(status)) throw new Error("Status inválido.");
+  const lead = await lerLead(id);
+  const etapa = (await lerEtapas()).find((e) => e.id === lead.etapa)?.nome ?? lead.etapa;
+  const agora = new Date().toISOString();
+  const m = (motivo ?? "").trim().slice(0, 1000);
+  const texto = status === "perdido" ? `Perdido na etapa "${etapa}"${m ? `: ${m}` : "."}`
+    : status === "ganho" ? `Ganho na etapa "${etapa}".` : "Reaberto (voltou para em aberto).";
+  const { data, error } = await db().from(TABELA).update({
+    status, status_em: status === "aberto" ? null : agora, atualizado_em: agora,
+    ...(status === "perdido" ? { motivo_perda: m || lead.motivo_perda } : {}),
+    anotacoes: [...(Array.isArray(lead.anotacoes) ? lead.anotacoes : []), nota(texto, true)],
+  }).eq("id", id).select("*").single();
+  erroDoBanco(error);
+  return data as Lead;
+}
+
+// ---------- Filtros salvos (como as visualizações de um CRM) ----------
+
+const CHAVE_FILTROS = "prospeccao_filtros";
+
+export async function lerFiltros(): Promise<FiltroSalvo[]> {
+  const { data } = await db().from("configuracoes").select("valor").eq("chave", CHAVE_FILTROS).maybeSingle();
+  return Array.isArray(data?.valor) ? (data.valor as FiltroSalvo[]) : [];
+}
+
+export async function salvarFiltros(lista: FiltroSalvo[]) {
+  const limpos = lista
+    .filter((f) => f && typeof f.nome === "string" && f.nome.trim() && f.filtro && typeof f.filtro === "object")
+    .slice(0, 30)
+    .map((f) => ({ id: String(f.id || crypto.randomUUID()).slice(0, 60), nome: f.nome.trim().slice(0, 60), filtro: f.filtro }));
+  const { error } = await db().from("configuracoes").upsert({ chave: CHAVE_FILTROS, valor: limpos, atualizado_em: new Date().toISOString() });
+  if (error) throw new Error(error.message);
+  return limpos;
 }

@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
-  anotar, apagarAnotacao, criarLead, excluirLead, listarLeads, lerEtapas, moverLead, mudarLead, salvarEtapas, virarCliente, SemTabela,
+  anotar, apagarAnotacao, criarLead, mudarStatus, salvarFiltros, excluirLead, listarLeads, lerEtapas, moverLead, mudarLead, salvarEtapas, virarCliente, SemTabela,
 } from "@/lib/prospeccao";
 import { criarTarefa, excluirTarefa, listarTarefas, mudarTarefa } from "@/lib/tarefas";
-import { CAMPOS_LEAD, leadDoLink, linkDoLead, type Etapa, type MudancaLead } from "@/lib/prospeccao-tipos";
+import { CAMPOS_LEAD, leadDoLink, linkDoLead, type Etapa, type FiltroSalvo, type MudancaLead, type Status } from "@/lib/prospeccao-tipos";
 
 // Prospecção (protegido pelo login do painel). Respostas trazem o lead mudado (ou a lista) para a tela ficar igual ao banco.
 //   POST { op: "criar", lead }                 → { lead }
@@ -13,6 +13,8 @@ import { CAMPOS_LEAD, leadDoLink, linkDoLead, type Etapa, type MudancaLead } fro
 //   POST { op: "apagarAnotacao", id, anotacaoId } → { lead }
 //   POST { op: "excluir", id }                 → { ok }
 //   POST { op: "virarCliente", id }            → { lead, clienteId }
+//   POST { op: "status", id, status, motivo? }  → { lead }
+//   POST { op: "filtros", filtros }            → { filtros }
 //   POST { op: "etapas", etapas }              → { etapas }
 //   POST { op: "tarefa", id, texto, data? }    → { tarefas }   (tarefas de leads, que também aparecem em Tarefas)
 //   POST { op: "tarefaFeita", tarefaId, feita } / { op: "tarefaExcluir", tarefaId } → { tarefas }
@@ -50,6 +52,10 @@ export async function POST(request: NextRequest) {
       }
       case "virarCliente":
         return NextResponse.json(await virarCliente(id));
+      case "status":
+        return NextResponse.json({ lead: await mudarStatus(id, String(corpo.status) as Status, typeof corpo.motivo === "string" ? corpo.motivo : null) });
+      case "filtros":
+        return NextResponse.json({ filtros: await salvarFiltros((Array.isArray(corpo.filtros) ? corpo.filtros : []) as FiltroSalvo[]) });
       case "etapas":
         return NextResponse.json({ etapas: await salvarEtapas((Array.isArray(corpo.etapas) ? corpo.etapas : []) as Etapa[]) });
       case "tarefa": {
